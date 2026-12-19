@@ -1,8 +1,7 @@
 extends Control
 
-const CELL := 96.0
-const COLS := 8
-const ROWS := 8
+const TEX_CELL := 64
+const BOARD_CELLS := 32
 const ACCENT := Color(0.913, 0.271, 0.376)
 const ACCENT_DARK := Color(0.70, 0.19, 0.28)
 
@@ -12,16 +11,16 @@ const ACCENT_DARK := Color(0.70, 0.19, 0.28)
 @onready var _ui: Control = $UI
 @onready var _settings_panel: PanelContainer = $SettingsPanel
 
-var _board_center := Vector2.ZERO
-var _pieces_list: Array[Label] = []
+var _board_sprite: Sprite2D
+var _piece_labels: Array[Label] = []
+var _cell := 64.0
 var _rng := RandomNumberGenerator.new()
 
 
 func _ready() -> void:
 	_rng.randomize()
 	var vp := get_viewport().get_visible_rect().size
-	_bg.set_deferred("size", vp * 1.3)
-	_bg.position = -vp * 0.15
+	_cell = min(vp.x, vp.y) / 9.0
 	_apply_fonts()
 	_build_board()
 	_build_pieces()
@@ -29,10 +28,26 @@ func _ready() -> void:
 	_settings_panel.visible = false
 
 
+func _process(_delta: float) -> void:
+	var vp := get_viewport().get_visible_rect().size
+	var cell: float = min(vp.x, vp.y) / 9.0
+	var board_px: float = BOARD_CELLS * cell
+	var offset := get_global_mouse_position() - vp / 2.0
+	# Фон с запасом, чтобы параллакс не открывал края окна.
+	_bg.size = vp * 1.4
+	_bg.position = -vp * 0.2 + offset * -0.01
+	# Шахматное поле крупнее окна: центрируем и масштабируем под текущий размер клетки.
+	_board.position = (vp - Vector2(board_px, board_px)) / 2.0 + offset * -0.035
+	_board_sprite.scale = Vector2.ONE * (cell / TEX_CELL)
+	if abs(cell - _cell) > 0.5:
+		_cell = cell
+		for piece in _piece_labels:
+			piece.add_theme_font_size_override("font_size", int(cell * 0.72))
+
+
 func _apply_fonts() -> void:
 	var black := _load_font("res://assets/fonts/NotoSans-Black.ttf")
 	var bold := _load_font("res://assets/fonts/NotoSans-Bold.ttf")
-	var symbols := _load_font("res://assets/fonts/NotoSansSymbols2-Regular.ttf")
 	var title := $UI/Title as Label
 	if black != null:
 		title.add_theme_font_override("font", black)
@@ -65,19 +80,18 @@ func _load_font(path: String) -> FontFile:
 
 
 func _build_board() -> void:
-	var img := Image.create_empty(int(CELL * COLS), int(CELL * ROWS), false, Image.FORMAT_RGBA8)
-	for y: int in ROWS:
-		for x: int in COLS:
+	var img := Image.create_empty(BOARD_CELLS * TEX_CELL, BOARD_CELLS * TEX_CELL, false, Image.FORMAT_RGBA8)
+	for y: int in BOARD_CELLS:
+		for x: int in BOARD_CELLS:
 			var c := Color(1, 1, 1, 0.045) if (x + y) % 2 == 0 else Color(0, 0, 0, 0.10)
-			for py: int in int(CELL):
-				for px: int in int(CELL):
-					img.set_pixel(x * int(CELL) + px, y * int(CELL) + py, c)
+			for py: int in TEX_CELL:
+				for px: int in TEX_CELL:
+					img.set_pixel(x * TEX_CELL + px, y * TEX_CELL + py, c)
 	var tex := ImageTexture.create_from_image(img)
-	var sprite := Sprite2D.new()
-	sprite.texture = tex
-	_board.add_child(sprite)
-	_board_center = (get_viewport().get_visible_rect().size - Vector2(COLS * CELL, ROWS * CELL)) / 2.0
-	_board.position = _board_center
+	_board_sprite = Sprite2D.new()
+	_board_sprite.texture = tex
+	_board_sprite.centered = false
+	_board.add_child(_board_sprite)
 
 
 func _build_pieces() -> void:
@@ -86,23 +100,28 @@ func _build_pieces() -> void:
 	for i: int in symbols.size():
 		var piece := Label.new()
 		piece.text = symbols[i]
-		piece.add_theme_font_size_override("font_size", int(CELL * 0.72))
+		piece.add_theme_font_size_override("font_size", int(_cell * 0.72))
 		piece.add_theme_color_override("font_color", colors[i])
 		var symbols_font := _load_font("res://assets/fonts/NotoSansSymbols2-Regular.ttf")
 		if symbols_font != null:
 			piece.add_theme_font_override("font", symbols_font)
 		piece.position = _square_center(_random_square()) - piece.size / 2.0
 		_pieces.add_child(piece)
-		_pieces_list.append(piece)
+		_piece_labels.append(piece)
 		_hop(piece)
 
 
 func _random_square() -> Vector2i:
-	return Vector2i(_rng.randi_range(0, COLS - 1), _rng.randi_range(0, ROWS - 1))
+	var vp := get_viewport().get_visible_rect().size
+	var cols: int = max(1, int(vp.x / _cell) - 2)
+	var rows: int = max(1, int(vp.y / _cell) - 2)
+	var x0: int = (BOARD_CELLS - cols) / 2
+	var y0: int = (BOARD_CELLS - rows) / 2
+	return Vector2i(_rng.randi_range(x0, x0 + cols - 1), _rng.randi_range(y0, y0 + rows - 1))
 
 
 func _square_center(sq: Vector2i) -> Vector2:
-	return (Vector2(sq) + Vector2(0.5, 0.5)) * CELL
+	return (Vector2(sq) + Vector2(0.5, 0.5)) * _cell
 
 
 func _hop(piece: Label) -> void:
@@ -115,7 +134,7 @@ func _hop(piece: Label) -> void:
 
 func _hop_step(t: float, piece: Label, from: Vector2, to: Vector2) -> void:
 	var pos := from.lerp(to, t)
-	pos.y -= sin(t * PI) * CELL * 0.55
+	pos.y -= sin(t * PI) * _cell * 0.55
 	piece.position = pos - piece.size / 2.0
 	piece.scale = Vector2.ONE * (1.0 + 0.18 * sin(t * PI))
 
@@ -156,14 +175,6 @@ func _flat(color: Color) -> StyleBoxFlat:
 	sb.content_margin_top = 12.0
 	sb.content_margin_bottom = 12.0
 	return sb
-
-
-func _process(_delta: float) -> void:
-	var vp := get_viewport().get_visible_rect().size
-	var offset := get_global_mouse_position() - vp / 2.0
-	_bg.position = (-vp * 0.15) + offset * -0.012
-	_board.position = _board_center + offset * -0.035
-	_ui.position = offset * 0.012
 
 
 func _on_start_pressed() -> void:
