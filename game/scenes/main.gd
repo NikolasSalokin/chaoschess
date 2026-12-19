@@ -31,7 +31,9 @@ func _on_menu_pressed() -> void:
 func _toggle_pause() -> void:
 	if _pause_layer == null:
 		_build_pause()
-	_pause_layer.visible = not _pause_layer.visible
+		_pause_layer.visible = true
+	else:
+		_pause_layer.visible = not _pause_layer.visible
 
 
 func _build_pause() -> void:
@@ -40,16 +42,23 @@ func _build_pause() -> void:
 	add_child(_pause_layer)
 	var dim := ColorRect.new()
 	dim.color = Color(0, 0, 0, 0.55)
+	dim.mouse_filter = Control.MOUSE_FILTER_STOP
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	dim.gui_input.connect(_on_dim_click)
 	_pause_layer.add_child(dim)
 	var center := CenterContainer.new()
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_pause_layer.add_child(center)
 	var panel := PanelContainer.new()
+	panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = Color(0.105, 0.110, 0.215, 0.98)
 	sb.set_corner_radius_all(12)
-	sb.border_width_all = 2.0
+	sb.border_width_left = 2.0
+	sb.border_width_top = 2.0
+	sb.border_width_right = 2.0
+	sb.border_width_bottom = 2.0
 	sb.border_color = Color(0.913, 0.271, 0.376)
 	sb.shadow_size = 10.0
 	sb.shadow_color = Color(0, 0, 0, 0.55)
@@ -67,7 +76,6 @@ func _build_pause() -> void:
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.add_theme_font_size_override("font_size", 28)
 	vbox.add_child(title)
-	vbox.add_child(_pause_button("Продолжить", _resume))
 	vbox.add_child(_pause_button("Начать заново", _restart))
 	vbox.add_child(_pause_button("Настройки", _settings))
 	vbox.add_child(_pause_button("В главное меню", _to_menu))
@@ -96,8 +104,9 @@ func _pause_button(text: String, cb: Callable) -> Button:
 	return b
 
 
-func _resume() -> void:
-	_pause_layer.visible = false
+func _on_dim_click(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		_pause_layer.visible = false
 
 
 func _restart() -> void:
@@ -109,11 +118,15 @@ func _to_menu() -> void:
 
 
 func _settings() -> void:
+	var cc := CenterContainer.new()
+	cc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cc.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_pause_layer.add_child(cc)
 	var panel := PanelContainer.new()
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = Color(0.105, 0.110, 0.215, 0.98)
 	sb.set_corner_radius_all(12)
-	sb.content_margin_all = 20.0
+	sb.set_content_margin_all(20.0)
 	panel.add_theme_stylebox_override("panel", sb)
 	var vbox := VBoxContainer.new()
 	vbox.add_theme_constant_override("separation", 12)
@@ -123,11 +136,8 @@ func _settings() -> void:
 	lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	lbl.add_theme_font_size_override("font_size", 18)
 	vbox.add_child(lbl)
-	var close := _pause_button("Закрыть", func() -> void: panel.queue_free())
+	var close := _pause_button("Закрыть", func() -> void: cc.queue_free())
 	vbox.add_child(close)
-	var cc := CenterContainer.new()
-	cc.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_pause_layer.add_child(cc)
 	cc.add_child(panel)
 
 
