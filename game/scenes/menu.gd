@@ -1,21 +1,169 @@
 extends Control
 
+const CELL := 96.0
+const COLS := 8
+const ROWS := 8
 const ACCENT := Color(0.913, 0.271, 0.376)
 const ACCENT_DARK := Color(0.70, 0.19, 0.28)
-const PANEL := Color(0.145, 0.150, 0.285)
 
+@onready var _bg: ColorRect = $Bg
+@onready var _board: Node2D = $Board
+@onready var _pieces: Node2D = $Board/Pieces
+@onready var _ui: Control = $UI
 @onready var _settings_panel: PanelContainer = $SettingsPanel
+
+var _board_center := Vector2.ZERO
+var _pieces_list: Array[Label] = []
+var _rng := RandomNumberGenerator.new()
 
 
 func _ready() -> void:
-	$Center/VBox/StartButton.pressed.connect(_on_start_pressed)
-	$Center/VBox/SettingsButton.pressed.connect(_on_settings_pressed)
-	$Center/VBox/ExitButton.pressed.connect(_on_exit_pressed)
-	$SettingsPanel/PanelVBox/CloseButton.pressed.connect(_on_settings_close)
+	_rng.randomize()
+	var vp := get_viewport().get_visible_rect().size
+	_bg.set_deferred("size", vp * 1.3)
+	_bg.position = -vp * 0.15
+	_apply_fonts()
+	_build_board()
+	_build_pieces()
+	_connect_buttons()
 	_settings_panel.visible = false
-	for btn: Button in [$Center/VBox/StartButton, $Center/VBox/SettingsButton, $Center/VBox/ExitButton]:
-		_style_button(btn)
-	_style_panel(_settings_panel)
+
+
+func _apply_fonts() -> void:
+	var black := _load_font("res://assets/fonts/NotoSans-Black.ttf")
+	var bold := _load_font("res://assets/fonts/NotoSans-Bold.ttf")
+	var symbols := _load_font("res://assets/fonts/NotoSansSymbols2-Regular.ttf")
+	var title := $UI/Title as Label
+	if black != null:
+		title.add_theme_font_override("font", black)
+	title.add_theme_font_size_override("font_size", 84)
+	title.add_theme_color_override("font_color", Color.WHITE)
+	title.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.85))
+	title.add_theme_constant_override("shadow_offset_x", 4)
+	title.add_theme_constant_override("shadow_offset_y", 4)
+	for btn_name: String in ["StartButton", "SettingsButton", "ExitButton"]:
+		var btn := $UI.get_node(btn_name) as Button
+		if bold != null:
+			btn.add_theme_font_override("font", bold)
+		btn.add_theme_font_size_override("font_size", 22)
+		btn.add_theme_color_override("font_color", Color(0.94, 0.94, 0.96))
+		btn.add_theme_color_override("font_hover_color", Color.WHITE)
+		btn.add_theme_stylebox_override("normal", _flat(Color(0.145, 0.150, 0.285)))
+		btn.add_theme_stylebox_override("hover", _flat(ACCENT))
+		btn.add_theme_stylebox_override("pressed", _flat(ACCENT_DARK))
+		btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	_style_panel()
+
+
+func _load_font(path: String) -> FontFile:
+	if ResourceLoader.exists(path):
+		var res := load(path)
+		if res is FontFile:
+			return res
+	push_warning("Font not found: " + path)
+	return null
+
+
+func _build_board() -> void:
+	var img := Image.create_empty(int(CELL * COLS), int(CELL * ROWS), false, Image.FORMAT_RGBA8)
+	for y: int in ROWS:
+		for x: int in COLS:
+			var c := Color(1, 1, 1, 0.045) if (x + y) % 2 == 0 else Color(0, 0, 0, 0.10)
+			for py: int in int(CELL):
+				for px: int in int(CELL):
+					img.set_pixel(x * int(CELL) + px, y * int(CELL) + py, c)
+	var tex := ImageTexture.create_from_image(img)
+	var sprite := Sprite2D.new()
+	sprite.texture = tex
+	_board.add_child(sprite)
+	_board_center = (get_viewport().get_visible_rect().size - Vector2(COLS * CELL, ROWS * CELL)) / 2.0
+	_board.position = _board_center
+
+
+func _build_pieces() -> void:
+	var symbols := ["♘", "♞"]
+	var colors := [Color(0.9, 0.9, 0.92, 0.85), ACCENT]
+	for i: int in symbols.size():
+		var piece := Label.new()
+		piece.text = symbols[i]
+		piece.add_theme_font_size_override("font_size", int(CELL * 0.72))
+		piece.add_theme_color_override("font_color", colors[i])
+		var symbols_font := _load_font("res://assets/fonts/NotoSansSymbols2-Regular.ttf")
+		if symbols_font != null:
+			piece.add_theme_font_override("font", symbols_font)
+		piece.position = _square_center(_random_square()) - piece.size / 2.0
+		_pieces.add_child(piece)
+		_pieces_list.append(piece)
+		_hop(piece)
+
+
+func _random_square() -> Vector2i:
+	return Vector2i(_rng.randi_range(0, COLS - 1), _rng.randi_range(0, ROWS - 1))
+
+
+func _square_center(sq: Vector2i) -> Vector2:
+	return (Vector2(sq) + Vector2(0.5, 0.5)) * CELL
+
+
+func _hop(piece: Label) -> void:
+	var from := piece.position + piece.size / 2.0
+	var to := _square_center(_random_square())
+	var tw := create_tween()
+	tw.tween_method(_hop_step.bind(piece, from, to), 0.0, 1.0, 0.55)
+	tw.tween_callback(_hop_done.bind(piece))
+
+
+func _hop_step(t: float, piece: Label, from: Vector2, to: Vector2) -> void:
+	var pos := from.lerp(to, t)
+	pos.y -= sin(t * PI) * CELL * 0.55
+	piece.position = pos - piece.size / 2.0
+	piece.scale = Vector2.ONE * (1.0 + 0.18 * sin(t * PI))
+
+
+func _hop_done(piece: Label) -> void:
+	await get_tree().create_timer(_rng.randf_range(0.3, 1.1)).timeout
+	if is_inside_tree():
+		_hop(piece)
+
+
+func _connect_buttons() -> void:
+	$UI/StartButton.pressed.connect(_on_start_pressed)
+	$UI/SettingsButton.pressed.connect(_on_settings_pressed)
+	$UI/ExitButton.pressed.connect(_on_exit_pressed)
+	$SettingsPanel/PanelVBox/CloseButton.pressed.connect(_on_settings_close)
+
+
+func _style_panel() -> void:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.105, 0.110, 0.215, 0.98)
+	sb.set_corner_radius_all(12)
+	sb.border_width_left = 2.0
+	sb.border_width_top = 2.0
+	sb.border_width_right = 2.0
+	sb.border_width_bottom = 2.0
+	sb.border_color = ACCENT
+	sb.shadow_size = 10.0
+	sb.shadow_color = Color(0, 0, 0, 0.55)
+	_settings_panel.add_theme_stylebox_override("panel", sb)
+
+
+func _flat(color: Color) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = color
+	sb.set_corner_radius_all(10)
+	sb.content_margin_left = 28.0
+	sb.content_margin_right = 28.0
+	sb.content_margin_top = 12.0
+	sb.content_margin_bottom = 12.0
+	return sb
+
+
+func _process(_delta: float) -> void:
+	var vp := get_viewport().get_visible_rect().size
+	var offset := get_global_mouse_position() - vp / 2.0
+	_bg.position = (-vp * 0.15) + offset * -0.012
+	_board.position = _board_center + offset * -0.035
+	_ui.position = offset * 0.012
 
 
 func _on_start_pressed() -> void:
@@ -32,38 +180,3 @@ func _on_settings_close() -> void:
 
 func _on_exit_pressed() -> void:
 	get_tree().quit()
-
-
-func _style_button(btn: Button) -> void:
-	btn.add_theme_font_size_override("font_size", 20)
-	btn.add_theme_color_override("font_color", Color(0.94, 0.94, 0.96))
-	btn.add_theme_color_override("font_hover_color", Color.WHITE)
-	btn.add_theme_color_override("font_pressed_color", Color.WHITE)
-	btn.add_theme_stylebox_override("normal", _flat(PANEL))
-	btn.add_theme_stylebox_override("hover", _flat(ACCENT))
-	btn.add_theme_stylebox_override("pressed", _flat(ACCENT_DARK))
-	btn.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
-
-
-func _style_panel(panel: PanelContainer) -> void:
-	var sb := _flat(Color(0.105, 0.110, 0.215, 0.98))
-	sb.set_corner_radius_all(12)
-	sb.border_width_left = 2.0
-	sb.border_width_top = 2.0
-	sb.border_width_right = 2.0
-	sb.border_width_bottom = 2.0
-	sb.border_color = ACCENT
-	sb.shadow_size = 10.0
-	sb.shadow_color = Color(0, 0, 0, 0.55)
-	panel.add_theme_stylebox_override("panel", sb)
-
-
-func _flat(color: Color) -> StyleBoxFlat:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = color
-	sb.set_corner_radius_all(10)
-	sb.content_margin_left = 28.0
-	sb.content_margin_right = 28.0
-	sb.content_margin_top = 12.0
-	sb.content_margin_bottom = 12.0
-	return sb
