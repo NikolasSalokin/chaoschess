@@ -43,7 +43,8 @@ func _ready() -> void:
 	_init_markers()
 	_build_hud()
 	var cam := $Camera3D as Camera3D
-	cam.look_at(Vector3(0.0, 0.02, 0.0))
+	cam.position = Vector3(0.0, 0.55, 0.0)
+	cam.rotation = Vector3(-PI / 2.0, 0.0, 0.0)
 	$MenuLayer/MenuButton.pressed.connect(_on_menu_pressed)
 	_update_status()
 
