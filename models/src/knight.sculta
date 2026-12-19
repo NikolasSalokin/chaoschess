@@ -65,6 +65,6 @@ knight = knight | add(eye_r)
 knight = knight | add(eye_l)
 knight = knight | cut(nos_r)
 knight = knight | cut(nos_l)
-knight = knight | smooth(35)
+knight = knight | smooth(35) | scale(1, 1, 50/55.4)
 knight = knight | mat("ivory", color=(0.94,0.92,0.87), roughness=0.3)
 knight

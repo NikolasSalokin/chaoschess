@@ -1,0 +1,11 @@
+# Bishop for chaoschess — Sculta-Pipe source
+# Classic turned bishop: 48-segment revolve body + mitre, small ball finial on top.
+# Unified height: 50 mm (original 55.5 mm, compressed along Z).
+# White: mat("ivory", color=(0.94,0.92,0.87), roughness=0.3)
+# Black: mat("ebony", color=(0.11,0.10,0.09), roughness=0.3)
+units("mm")
+H = 50
+bishop = revolve([(0,0),(14,0),(14,3.5),(13,4.5),(11.5,6),(10,9),(8.5,13),(7.5,17),(7,21),(7.5,22.5),(8,24),(7.5,25.5),(8.5,28),(9,31),(8.6,34),(8.16,35.1),(7.41,36.96),(6.0,40),(4.5,43),(3.0,46),(1.8,49),(1.0,51),(0,52.8)], segs=48)
+bishop = bishop | add(sphere(2.0) | translate(0, 0, 53.5))
+bishop = bishop | smooth(35) | scale(1, 1, H/55.5) | mat("ivory", color=(0.94,0.92,0.87), roughness=0.3)
+bishop

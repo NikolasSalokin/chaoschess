@@ -1,0 +1,14 @@
+# Rook for chaoschess — Sculta-Pipe source
+# Classic turned rook: 32-segment revolve base/shaft + 6 cut crenels (rim wall on a solid core).
+# Unified height: 50 mm (original 42 mm, stretched along Z).
+# White: mat("ivory", color=(0.94,0.92,0.87), roughness=0.3)
+# Black: mat("ebony", color=(0.11,0.10,0.09), roughness=0.3)
+units("mm")
+H = 50
+rook = revolve([(0,0),(14,0),(14,3.5),(13,4.5),(11.5,6),(10,9),(9.5,13),(9.5,30),(10.5,31),(11,32),(11,37.5),(0,37.5)], segs=32)
+rook = rook | add(cyl(7.6, 5, segs=32) | translate(0, 0, 39.5))
+rook = rook | add(pipe(11, 7.45, 5, segs=32) | translate(0, 0, 39.5))
+notch = box(6.8, 5.0, 5.2) | translate(10.85, 0, 40.1)
+rook = rook | cut(union([notch | rot(0, 0, 60*i) for i in range(6)]))
+rook = rook | smooth(35) | scale(1, 1, H/42) | mat("ivory", color=(0.94,0.92,0.87), roughness=0.3)
+rook

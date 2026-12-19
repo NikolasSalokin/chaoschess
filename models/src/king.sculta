@@ -1,0 +1,15 @@
+# King for chaoschess — Sculta-Pipe source
+# Classic turned king: 64-segment revolve body + crown dome with 8 spikes + orb + cross.
+# Unified height: 50 mm (original 61.5 mm, scaled along Z).
+# White: mat("ivory", color=(0.94,0.92,0.87), roughness=0.3)
+# Black: mat("ebony", color=(0.11,0.10,0.09), roughness=0.3)
+units("mm")
+H = 50
+king = revolve([(0,0),(14,0),(14,3.5),(13,4.5),(11.5,6),(10,9),(8.5,13),(7.5,17),(7,21),(7.5,22.5),(8,24),(7.5,25.5),(9,26.5),(9.5,28),(9,29.5),(11,31),(11.5,33.5),(11,36),(9.5,38.5),(7.5,41),(5.5,43),(3.5,44.5),(0,46)], segs=64)
+spike = cone(1.35, 0.1, 4.5, segs=16) | translate(0, 0, 2.25) | rot(0, -2, 0) | translate(10.66, 0, 34.75)
+king = king | add(union([spike | rot(0, 0, 45*i) for i in range(8)]))
+king = king | add(sphere(3.8) | translate(0, 0, 48.5))
+king = king | add(box(3.68, 3.68, 9.7) | translate(0, 0, 56.65))
+king = king | add(box(9.36, 3.6, 2.6) | translate(0, 0, 57.0))
+king = king | smooth(35) | scale(1, 1, H/61.5) | mat("ivory", color=(0.94,0.92,0.87), roughness=0.3)
+king

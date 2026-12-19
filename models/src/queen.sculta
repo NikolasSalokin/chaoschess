@@ -1,0 +1,15 @@
+# Queen for chaoschess — Sculta-Pipe source
+# Classic turned queen: 64-segment revolve body + smooth egg crown with 8 thorn spikes + orb finial.
+# Unified height: 50 mm (original 50.7 mm).
+# White: mat("ivory", color=(0.94,0.92,0.87), roughness=0.3)
+# Black: mat("ebony", color=(0.11,0.10,0.09), roughness=0.3)
+units("mm")
+H = 50
+queen = revolve([(0,0),(14,0),(14,3.5),(13,4.5),(11.5,6),(10,9),(8.5,13),(7.5,17),(7,21),(7.5,22.5),(8,24),(7.5,25.5),(9,26.5),(9.5,28),(9,29.5),(10.5,31),(11,33),(10.5,35),(9,37),(7,39),(5,41),(1.5,44.5),(0,45)], segs=64)
+n = 16
+def ring(cx, rad) = [(cx + rad*cos((i+0.5)*2*pi/n), rad*sin((i+0.5)*2*pi/n)) for i in range(n)]
+spike = loft([(35.0, ring(9.82, 0.68)), (35.5, ring(9.72, 0.60)), (36.0, ring(9.62, 0.50)), (36.5, ring(9.55, 0.42)), (37.0, ring(9.50, 0.34)), (37.5, ring(9.50, 0.22)), (38.0, ring(9.50, 0.10))])
+queen = queen | add(union([spike | rot(0, 0, 45*i) for i in range(8)]))
+queen = queen | add(sphere(3.2) | translate(0, 0, 47.5))
+queen = queen | smooth(35) | scale(1, 1, H/50.7) | mat("ivory", color=(0.94,0.92,0.87), roughness=0.3)
+queen

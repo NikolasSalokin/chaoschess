@@ -1,0 +1,13 @@
+# Pawn for chaoschess — Sculta-Pipe source
+# Classic turned pawn: 32-segment revolve base/neck + sphere head.
+# Unified height: 50 mm (original 44.5 mm, stretched along Z).
+# White: mat("ivory", color=(0.94,0.92,0.87), roughness=0.3)
+# Black: mat("ebony", color=(0.11,0.10,0.09), roughness=0.3)
+units("mm")
+H = 50
+pawn = revolve([(0,0),(14,0),(14,3.5),(13,4.5),(11.5,6),(9,10),(7.5,14),(6.5,18),(6,22),(7.5,23.5),(8,25),(7.5,26.5),(5.5,28),(5,29.5),(0,29.5)], segs=32)
+head = sphere(7.5) | translate(0, 0, 37)
+neck = cyl(5, 4, segs=32) | translate(0, 0, 30)
+pawn = pawn | add(neck) | add(head)
+pawn = pawn | smooth(35) | scale(1, 1, H/44.5) | mat("ivory", color=(0.94,0.92,0.87), roughness=0.3)
+pawn
