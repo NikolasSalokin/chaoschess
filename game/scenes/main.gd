@@ -43,8 +43,9 @@ func _ready() -> void:
 	_init_markers()
 	_build_hud()
 	var cam := $Camera3D as Camera3D
-	cam.position = Vector3(0.0, 0.55, 0.0)
-	cam.rotation = Vector3(-PI / 2.0, 0.0, 0.0)
+	var tilt := PI / 6.0  # наклон 30° от вертикали
+	cam.position = Vector3(0.0, 0.55 * cos(tilt), 0.55 * sin(tilt))
+	cam.rotation = Vector3(-PI / 2.0 + tilt, 0.0, 0.0)
 	$MenuLayer/MenuButton.pressed.connect(_on_menu_pressed)
 	_update_status()
 

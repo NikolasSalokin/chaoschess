@@ -55,7 +55,7 @@ text = "Меню"
 environment = SubResource("env")
 
 [node name="Camera3D" type="Camera3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.55, 0)
+transform = Transform3D(1, 0, 0, 0, 0.5, 0.8660254, 0, -0.8660254, 0.5, 0, 0.476314, 0.275)
 fov = 42.0
 attributes = SubResource("cam_attr")
 
