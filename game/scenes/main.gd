@@ -1,27 +1,51 @@
 extends Node3D
 
+const Logic := preload("res://scripts/chess_logic.gd")
+
 const BOARD_PATH := "res://assets/models/board/board.glb"
 const WHITE_DIR := "res://assets/models/white/"
 const BLACK_DIR := "res://assets/models/black/"
 const CELL := 0.04
 const PIECE_Y := 0.0132
 const OUTLINE_SHADER := "res://shaders/piece_outline.gdshader"
-
-# Тяжёлые фигуры по порядку от a до h.
-const BACK_RANK := ["rook", "knight", "bishop", "queen", "king", "bishop", "knight", "rook"]
+const MOVE_TIME := 0.25
+const MARKER_Y := 0.0136
+const PROMOTION_NAMES := {"queen": "Ферзь", "rook": "Ладья", "bishop": "Слон", "knight": "Конь"}
 
 var _board: Node3D
 var _outline_mat: ShaderMaterial
 var _pause_layer: CanvasLayer
 
+var _logic: Logic
+var _piece_nodes: Dictionary = {}      # Vector2i(col, row) -> Node3D
+var _selected := Vector2i(-1, -1)
+var _legal_moves: Array = []
+var _busy := false
+var _game_over := false
+
+var _markers: Node3D                   # подсветка выбранной фигуры и её ходов
+var _last_markers: Node3D              # подсветка последнего хода
+var _status_markers: Node3D            # красная клетка короля под шахом
+var _mat_move: StandardMaterial3D
+var _mat_capture: StandardMaterial3D
+var _mat_selected: StandardMaterial3D
+var _mat_check: StandardMaterial3D
+var _mat_last: StandardMaterial3D
+var _turn_label: Label
+var _promotion_layer: CanvasLayer
+
 
 func _ready() -> void:
+	_logic = Logic.new()
 	_place_board()
 	_place_armies()
 	_darken_board()
+	_init_markers()
+	_build_hud()
 	var cam := $Camera3D as Camera3D
 	cam.look_at(Vector3(0.0, 0.02, 0.0))
 	$MenuLayer/MenuButton.pressed.connect(_on_menu_pressed)
+	_update_status()
 
 
 func _on_menu_pressed() -> void:
@@ -52,21 +76,7 @@ func _build_pause() -> void:
 	_pause_layer.add_child(center)
 	var panel := PanelContainer.new()
 	panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.105, 0.110, 0.215, 0.98)
-	sb.set_corner_radius_all(12)
-	sb.border_width_left = 2.0
-	sb.border_width_top = 2.0
-	sb.border_width_right = 2.0
-	sb.border_width_bottom = 2.0
-	sb.border_color = Color(0.913, 0.271, 0.376)
-	sb.shadow_size = 10.0
-	sb.shadow_color = Color(0, 0, 0, 0.55)
-	sb.content_margin_left = 24.0
-	sb.content_margin_right = 24.0
-	sb.content_margin_top = 20.0
-	sb.content_margin_bottom = 20.0
-	panel.add_theme_stylebox_override("panel", sb)
+	panel.add_theme_stylebox_override("panel", _panel_style())
 	center.add_child(panel)
 	var vbox := VBoxContainer.new()
 	vbox.add_theme_constant_override("separation", 12)
@@ -147,20 +157,36 @@ func _place_board() -> void:
 
 
 func _place_armies() -> void:
-	# Белые: ряды 6 (пешки) и 7 (тяжёлые). Чёрные: ряды 1 и 0.
-	for col: int in 8:
-		_spawn_piece(WHITE_DIR + BACK_RANK[col] + "_white.glb", col, 7)
-		_spawn_piece(WHITE_DIR + "pawn_white.glb", col, 6)
-		_spawn_piece(BLACK_DIR + "pawn_black.glb", col, 1)
-		_spawn_piece(BLACK_DIR + BACK_RANK[col] + "_black.glb", col, 0)
+	for entry in _logic.get_all_pieces():
+		_spawn_piece(entry["piece"]["type"], entry["piece"]["color"], entry["sq"])
 
 
-func _spawn_piece(path: String, col: int, row: int) -> void:
-	var piece: Node3D = load(path).instantiate()
-	piece.position = Vector3((col - 3.5) * CELL, PIECE_Y, (row - 3.5) * CELL)
+## Пересобирает 3D-фигуры по текущему состоянию логики (загрузка позиции, моды).
+func _rebuild_pieces() -> void:
+	for sq in _piece_nodes.keys():
+		var n: Node3D = _piece_nodes[sq]
+		if is_instance_valid(n):
+			n.queue_free()
+	_piece_nodes.clear()
+	_deselect()
+	_clear_children(_last_markers)
+	_place_armies()
+
+
+func _spawn_piece(piece_type: String, color: int, sq: Vector2i) -> Node3D:
+	var dir := WHITE_DIR if color == Logic.WHITE else BLACK_DIR
+	var suffix := "_white.glb" if color == Logic.WHITE else "_black.glb"
+	var piece: Node3D = load(dir + piece_type + suffix).instantiate()
+	piece.position = _square_to_world(sq)
 	_mattify(piece)
 	_add_outline(piece)
 	add_child(piece)
+	_piece_nodes[sq] = piece
+	return piece
+
+
+func _square_to_world(sq: Vector2i) -> Vector3:
+	return Vector3((sq.x - 3.5) * CELL, PIECE_Y, (sq.y - 3.5) * CELL)
 
 # Обводка: дубликат меша с шейдером, который раздувает его по нормалям
 # и рисует тёмным (inverted hull). Даёт контур каждой фигуре.
@@ -220,3 +246,390 @@ func _mattify(node: Node) -> void:
 						sm.metallic = 0.0
 						mi.set_surface_override_material(i, sm)
 		_mattify(child)
+
+
+# ---------------------------------------------------------------- интерфейс партии
+
+func _panel_style() -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.105, 0.110, 0.215, 0.98)
+	sb.set_corner_radius_all(12)
+	sb.border_width_left = 2.0
+	sb.border_width_top = 2.0
+	sb.border_width_right = 2.0
+	sb.border_width_bottom = 2.0
+	sb.border_color = Color(0.913, 0.271, 0.376)
+	sb.shadow_size = 10.0
+	sb.shadow_color = Color(0, 0, 0, 0.55)
+	sb.content_margin_left = 24.0
+	sb.content_margin_right = 24.0
+	sb.content_margin_top = 20.0
+	sb.content_margin_bottom = 20.0
+	return sb
+
+
+func _build_hud() -> void:
+	var layer := CanvasLayer.new()
+	layer.layer = 5
+	add_child(layer)
+	_turn_label = Label.new()
+	_turn_label.add_theme_font_size_override("font_size", 20)
+	_turn_label.add_theme_color_override("font_color", Color(0.94, 0.94, 0.98))
+	_turn_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.75))
+	_turn_label.add_theme_constant_override("outline_size", 6)
+	_turn_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	layer.add_child(_turn_label)
+	_turn_label.anchor_left = 1.0
+	_turn_label.anchor_right = 1.0
+	_turn_label.offset_left = -360.0
+	_turn_label.offset_right = -16.0
+	_turn_label.offset_top = 16.0
+	_turn_label.offset_bottom = 52.0
+
+
+func _init_markers() -> void:
+	_last_markers = Node3D.new()
+	add_child(_last_markers)
+	_status_markers = Node3D.new()
+	add_child(_status_markers)
+	_markers = Node3D.new()
+	add_child(_markers)
+	_mat_move = _marker_material(Color(0.25, 0.95, 0.50, 0.9))
+	_mat_capture = _marker_material(Color(0.95, 0.30, 0.25, 0.85))
+	_mat_selected = _marker_material(Color(1.0, 0.85, 0.25, 0.45))
+	_mat_check = _marker_material(Color(1.0, 0.15, 0.15, 0.6))
+	_mat_last = _marker_material(Color(0.95, 0.80, 0.30, 0.20))
+
+
+func _marker_material(color: Color) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.albedo_color = color
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	return m
+
+
+func _clear_children(node: Node) -> void:
+	for c in node.get_children():
+		node.remove_child(c)
+		c.queue_free()
+
+
+func _marker_pos(sq: Vector2i) -> Vector3:
+	return Vector3((sq.x - 3.5) * CELL, MARKER_Y, (sq.y - 3.5) * CELL)
+
+
+func _add_square_marker(parent: Node3D, sq: Vector2i, mat: Material, size: float) -> void:
+	var mi := MeshInstance3D.new()
+	var mesh := BoxMesh.new()
+	mesh.size = Vector3(size, 0.0006, size)
+	mi.mesh = mesh
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.position = _marker_pos(sq)
+	parent.add_child(mi)
+
+
+func _add_dot_marker(parent: Node3D, sq: Vector2i, mat: Material) -> void:
+	var mi := MeshInstance3D.new()
+	var mesh := CylinderMesh.new()
+	mesh.top_radius = 0.005
+	mesh.bottom_radius = 0.005
+	mesh.height = 0.0008
+	mi.mesh = mesh
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.position = _marker_pos(sq)
+	parent.add_child(mi)
+
+
+func _add_ring_marker(parent: Node3D, sq: Vector2i, mat: Material) -> void:
+	var mi := MeshInstance3D.new()
+	var mesh := TorusMesh.new()
+	mesh.inner_radius = 0.0125
+	mesh.outer_radius = 0.0165
+	mesh.rings = 24
+	mesh.ring_segments = 8
+	mi.mesh = mesh
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.position = _marker_pos(sq) + Vector3(0.0, 0.0018, 0.0)
+	parent.add_child(mi)
+
+
+# ---------------------------------------------------------------- ввод и выбор
+
+func _unhandled_input(event: InputEvent) -> void:
+	if not (event is InputEventMouseButton):
+		return
+	var mb := event as InputEventMouseButton
+	if not mb.pressed or mb.button_index != MOUSE_BUTTON_LEFT:
+		return
+	if _busy or _game_over or _promotion_layer != null:
+		return
+	if _pause_layer != null and _pause_layer.visible:
+		return
+	var sq := _pick_square(mb.position)
+	if sq == Vector2i(-1, -1):
+		if _selected != Vector2i(-1, -1):
+			_deselect()
+		return
+	_on_square_clicked(sq)
+
+
+func _pick_square(mouse_pos: Vector2) -> Vector2i:
+	var cam := $Camera3D as Camera3D
+	var origin := cam.project_ray_origin(mouse_pos)
+	var dir := cam.project_ray_normal(mouse_pos)
+	if absf(dir.y) < 0.0001:
+		return Vector2i(-1, -1)
+	var t := (PIECE_Y - origin.y) / dir.y
+	if t < 0.0:
+		return Vector2i(-1, -1)
+	var hit := origin + dir * t
+	var half := CELL * 4.0
+	if absf(hit.x) > half or absf(hit.z) > half:
+		return Vector2i(-1, -1)
+	var col := int(round(hit.x / CELL + 3.5))
+	var row := int(round(hit.z / CELL + 3.5))
+	if col < 0 or col > 7 or row < 0 or row > 7:
+		return Vector2i(-1, -1)
+	return Vector2i(col, row)
+
+
+func _on_square_clicked(sq: Vector2i) -> void:
+	if _selected != Vector2i(-1, -1):
+		if sq == _selected:
+			_deselect()
+			return
+		var matches: Array = []
+		for m in _legal_moves:
+			if m["to"] == sq:
+				matches.append(m)
+		if not matches.is_empty():
+			if matches.size() > 1 and matches[0]["promotion"] != "":
+				_open_promotion(matches)
+			else:
+				_do_move(matches[0])
+			return
+	var piece = _logic.get_piece_at(sq)
+	if piece != null and piece["color"] == _logic.side_to_move:
+		_select(sq)
+	else:
+		_deselect()
+
+
+func _select(sq: Vector2i) -> void:
+	_selected = sq
+	_legal_moves = _logic.get_legal_moves(sq)
+	_clear_children(_markers)
+	_add_square_marker(_markers, sq, _mat_selected, 0.037)
+	var seen := {}
+	for m in _legal_moves:
+		var to: Vector2i = m["to"]
+		if seen.has(to):
+			continue
+		seen[to] = true
+		if not m["captures"].is_empty():
+			_add_ring_marker(_markers, to, _mat_capture)
+		else:
+			if m["special"] == "castling":
+				_add_square_marker(_markers, to, _mat_move, 0.032)
+			_add_dot_marker(_markers, to, _mat_move)
+
+
+func _deselect() -> void:
+	_selected = Vector2i(-1, -1)
+	_legal_moves = []
+	_clear_children(_markers)
+
+
+# ---------------------------------------------------------------- ход и анимация
+
+func _do_move(move: Dictionary) -> void:
+	if _busy:
+		return
+	_busy = true
+	_deselect()
+	_clear_children(_last_markers)
+	var from: Vector2i = move["from"]
+	var to: Vector2i = move["to"]
+	var color: int = move["color"]
+	var promote_to: String = move["promotion"]
+	if not _logic.make_move(move):
+		_busy = false
+		return
+
+	# Снятые фигуры уменьшаются и исчезают, пока идёт ход.
+	for csq in move["captures"]:
+		var cnode: Node3D = _piece_nodes.get(csq)
+		if cnode == null:
+			continue
+		_piece_nodes.erase(csq)
+		var ct := create_tween()
+		ct.tween_interval(MOVE_TIME * 0.45)
+		ct.tween_property(cnode, "scale", Vector3(0.01, 0.01, 0.01), MOVE_TIME * 0.35)
+		ct.tween_callback(cnode.queue_free)
+
+	# Ходящая фигура плавно едет на новую клетку.
+	var node: Node3D = _piece_nodes.get(from)
+	if node == null:
+		push_error("ChaosChess: нет узла фигуры на клетке " + str(from))
+		_busy = false
+		return
+	_piece_nodes.erase(from)
+	_piece_nodes[to] = node
+	var tw := create_tween()
+	tw.tween_property(node, "position", _square_to_world(to), MOVE_TIME) \
+		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+
+	# Ладья при рокировке.
+	var rook_move = move["rook_move"]
+	if rook_move != null:
+		var rf: Vector2i = rook_move[0]
+		var rt: Vector2i = rook_move[1]
+		var rook: Node3D = _piece_nodes.get(rf)
+		if rook != null:
+			_piece_nodes.erase(rf)
+			_piece_nodes[rt] = rook
+			var rtw := create_tween()
+			rtw.tween_property(rook, "position", _square_to_world(rt), MOVE_TIME) \
+				.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+
+	_show_last_move(from, to)
+	await tw.finished
+
+	# Превращение: после прихода пешки меняем модель.
+	if promote_to != "":
+		var old: Node3D = _piece_nodes.get(to)
+		if old != null:
+			_piece_nodes.erase(to)
+			old.queue_free()
+		var fresh := _spawn_piece(promote_to, color, to)
+		fresh.scale = Vector3(0.15, 0.15, 0.15)
+		var pt := create_tween()
+		pt.tween_property(fresh, "scale", Vector3.ONE, 0.2).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+	_busy = false
+	_check_game_end()
+	_update_status()
+
+
+func _show_last_move(from: Vector2i, to: Vector2i) -> void:
+	_add_square_marker(_last_markers, from, _mat_last, 0.036)
+	_add_square_marker(_last_markers, to, _mat_last, 0.036)
+
+
+func _update_status() -> void:
+	var side: int = _logic.side_to_move
+	var text := "Ход белых" if side == Logic.WHITE else "Ход чёрных"
+	_clear_children(_status_markers)
+	if _logic.is_in_check(side):
+		text += " — шах!"
+		var ksq: Vector2i = _logic.get_king_square(side)
+		if ksq != Vector2i(-1, -1):
+			_add_square_marker(_status_markers, ksq, _mat_check, 0.038)
+	if _game_over:
+		text = "Партия окончена"
+	_turn_label.text = text
+
+
+# ---------------------------------------------------------------- конец партии
+
+func _check_game_end() -> void:
+	if _logic.last_result == Logic.RESULT_PLAYING:
+		return
+	_game_over = true
+	_build_result(_logic.last_result)
+
+
+func _build_result(result: int) -> void:
+	var layer := CanvasLayer.new()
+	layer.layer = 20
+	add_child(layer)
+	var dim := ColorRect.new()
+	dim.color = Color(0, 0, 0, 0.5)
+	dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	layer.add_child(dim)
+	var center := CenterContainer.new()
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	layer.add_child(center)
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", _panel_style())
+	center.add_child(panel)
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 14)
+	panel.add_child(vbox)
+	var title := Label.new()
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 30)
+	var sub := Label.new()
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	sub.add_theme_font_size_override("font_size", 18)
+	if result == Logic.RESULT_CHECKMATE:
+		title.text = "Мат!"
+		sub.text = "Победили белые" if Logic.opposite(_logic.side_to_move) == Logic.WHITE else "Победили чёрные"
+	else:
+		title.text = "Пат"
+		sub.text = "Ничья"
+	vbox.add_child(title)
+	vbox.add_child(sub)
+	vbox.add_child(_pause_button("Начать заново", _restart))
+	vbox.add_child(_pause_button("В главное меню", _to_menu))
+
+
+# ---------------------------------------------------------------- превращение пешки
+
+func _open_promotion(moves: Array) -> void:
+	_promotion_layer = CanvasLayer.new()
+	_promotion_layer.layer = 25
+	add_child(_promotion_layer)
+	var dim := ColorRect.new()
+	dim.color = Color(0, 0, 0, 0.45)
+	dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	dim.gui_input.connect(_on_promotion_dim)
+	_promotion_layer.add_child(dim)
+	var center := CenterContainer.new()
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_promotion_layer.add_child(center)
+	var panel := PanelContainer.new()
+	panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	panel.add_theme_stylebox_override("panel", _panel_style())
+	center.add_child(panel)
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 12)
+	panel.add_child(vbox)
+	var title := Label.new()
+	title.text = "Превращение пешки"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 22)
+	vbox.add_child(title)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	vbox.add_child(row)
+	for m in moves:
+		var ptype: String = m["promotion"]
+		var b := _pause_button(PROMOTION_NAMES.get(ptype, ptype), _choose_promotion.bind(m))
+		b.custom_minimum_size = Vector2(120, 46)
+		row.add_child(b)
+
+
+func _on_promotion_dim(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		_cancel_promotion()
+
+
+func _cancel_promotion() -> void:
+	if _promotion_layer != null:
+		_promotion_layer.queue_free()
+		_promotion_layer = null
+
+
+func _choose_promotion(move: Dictionary) -> void:
+	_cancel_promotion()
+	_do_move(move)
