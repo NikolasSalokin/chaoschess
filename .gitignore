@@ -1,3 +1,4 @@
 *.blend1
 *.tmp
 .DS_Store
+.godot/

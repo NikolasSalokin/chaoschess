@@ -9,8 +9,7 @@
 - [ ] Хаос-режимы: случайные события, телепорты, двойные ходы
 
 ## Структура
-- `src/` — код игры (Godot, пока не начат)
-- `docs/` — правила и дизайн
+- `game/` — проект Godot 4.8 (`project.godot`, `scenes/main.tscn`)
 - `models/white/`, `models/black/` — фигуры: `.glb`, `.png` (превью), `.blend`
 - `models/board/` — доска: `board.glb`, `.blend`, превью `board.png` / `board_top.png`
 - `models/src/` — исходники Sculta-Pipe (`.sculta`)
@@ -24,4 +23,6 @@
 Пересборка: `sculta eval --strict --out out.glb --render out.png --size 512 --view iso models/src/<имя>.sculta`.
 
 ## Запуск
-_уточнить стек_
+Открыть проект в Godot 4.8: `godot --path game -e` (файл `game/project.godot`).
+Запустить игру: `godot --path game`.
+Рендерер — `gl_compatibility` (так же, как в 5D Chess).
