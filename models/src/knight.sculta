@@ -1,0 +1,70 @@
+# Knight (конь) for chaoschess — Sculta-Pipe source
+# Classic Staunton-style knight: chunky boxy loft, round nostril cuts, mouth groove,
+# bead eyes, two-tier forelock crest, ears, ribbed mane band down the back.
+# White: mat("ivory", color=(0.94,0.92,0.87), roughness=0.3)
+# Black: mat("ebony", color=(0.11,0.10,0.09), roughness=0.3)
+units("mm")
+n = 24
+def boxy(cx, a, b) = [(cx + a*cos((i+0.5)*2*pi/n)/sqrt(sqrt(abs(cos((i+0.5)*2*pi/n))+1e-9)), b*sin((i+0.5)*2*pi/n)/sqrt(sqrt(abs(sin((i+0.5)*2*pi/n))+1e-9))) for i in range(n)]
+base = revolve([(0,0),(14,0),(14,3.5),(13,4.5),(11.5,6),(10,9),(8.5,13),(7.5,17),(7,21),(7.5,22.5),(8,24),(7.5,25.5),(6.5,27),(0,27)], segs=48)
+body = loft([
+ (24, boxy(0.0, 6.8, 6.4)),
+ (26, boxy(0.0, 7.0, 6.3)),
+ (28, boxy(0.6, 7.9, 6.2)),
+ (30.5, boxy(1.5, 8.5, 6.1)),
+ (33, boxy(1.2, 8.1, 5.9)),
+ (35.5, boxy(0.6, 7.3, 5.6)),
+ (37.5, boxy(0.8, 6.6, 5.4)),
+ (38.5, boxy(2.2, 8.2, 5.3)),
+ (39.5, boxy(4.7, 10.6, 5.2)),
+ (40.6, boxy(5.3, 11.0, 5.15)),
+ (41.6, boxy(5.8, 11.4, 5.1)),
+ (43, boxy(6.2, 11.9, 5.05)),
+ (45, boxy(6.0, 11.8, 5.0)),
+ (46.5, boxy(5.2, 10.9, 4.9)),
+ (48, boxy(4.2, 9.8, 4.75)),
+ (49.5, boxy(3.0, 8.4, 4.5)),
+ (51, boxy(1.4, 6.5, 4.1)),
+ (52.2, boxy(0.2, 4.7, 3.6)),
+ (53.2, boxy(-0.6, 3.0, 3.0)),
+ (53.9, boxy(-1.0, 1.4, 1.4))
+])
+mane_profile = [
+ (-5.78, 25.8), (-6.62, 26.8), (-8.06, 27.38), (-8.59, 27.92), (-8.56, 28.33),
+ (-8.05, 28.87), (-6.67, 29.05), (-7.95, 29.63), (-8.34, 30.17), (-8.3, 30.57),
+ (-7.83, 31.11), (-6.47, 31.29), (-7.8, 31.87), (-8.22, 32.41), (-8.21, 32.82),
+ (-7.72, 33.36), (-6.36, 33.54), (-7.66, 34.12), (-8.07, 34.66), (-8.03, 35.06),
+ (-7.5, 35.6), (-6.07, 35.78), (-7.16, 36.37), (-7.37, 36.9), (-7.19, 37.31),
+ (-6.72, 37.85), (-5.41, 38.03), (-6.84, 38.61), (-7.23, 39.15), (-7.19, 39.55),
+ (-6.64, 40.09), (-5.26, 40.27), (-6.52, 40.86), (-6.92, 41.4), (-6.91, 41.8),
+ (-6.5, 42.34), (-5.17, 42.52), (-6.56, 43.1), (-7.03, 43.64), (-7.05, 44.05),
+ (-6.63, 44.58), (-5.29, 44.76), (-6.63, 45.35), (-7.04, 45.89), (-7.01, 46.29),
+ (-6.53, 46.83), (-5.17, 47.01), (-6.48, 47.59), (-6.88, 48.13), (-6.83, 48.54),
+ (-6.31, 49.07), (-4.93, 49.25), (-6.18, 49.84), (-6.52, 50.38), (-6.44, 50.78),
+ (-5.79, 51.32), (-3.54, 52.6), (-1.36, 52.8), (-3.0, 48), (-3.03, 42),
+ (-3.87, 36), (-4.46, 30), (-4.38, 25.8)
+]
+mane = extrude2d(mane_profile, -1.4, 1.4) | rot(90, 0, 0)
+mouth = box(15, 8.8, 0.7) | bevel("all", 0.3, segs=2) | translate(14.0, 0, 41.15)
+ear_r = cone(2.0, 0.4, 4.5, segs=16) | scale(1.15, 0.75, 1.0) | translate(0, 0, 2.25) | rot(0, -22, 0) | rot(-10, 0, 0) | translate(-2.4, 2.4, 51.0)
+ear_l = cone(2.0, 0.4, 4.5, segs=16) | scale(1.15, 0.75, 1.0) | translate(0, 0, 2.25) | rot(0, -22, 0) | rot(10, 0, 0) | translate(-2.4, -2.4, 51.0)
+crest1 = box(7.0, 5.4, 2.2) | bevel("all", 0.95, segs=2) | translate(0.3, 0, 53.25)
+crest2 = box(5.4, 4.3, 1.7) | bevel("all", 0.8, segs=2) | translate(0.25, 0, 54.55)
+eye_r = sphere(0.85) | translate(4.8, 4.55, 48.2)
+eye_l = sphere(0.85) | translate(4.8, -4.55, 48.2)
+nos_r = sphere(0.95) | translate(16.4, 2.55, 45.6)
+nos_l = sphere(0.95) | translate(16.4, -2.55, 45.6)
+knight = base | add(body)
+knight = knight | cut(mouth)
+knight = knight | add(mane)
+knight = knight | add(crest1)
+knight = knight | add(crest2)
+knight = knight | add(ear_r)
+knight = knight | add(ear_l)
+knight = knight | add(eye_r)
+knight = knight | add(eye_l)
+knight = knight | cut(nos_r)
+knight = knight | cut(nos_l)
+knight = knight | smooth(35)
+knight = knight | mat("ivory", color=(0.94,0.92,0.87), roughness=0.3)
+knight

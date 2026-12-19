@@ -1,0 +1,23 @@
+# Шахматная доска chaoschess (Sculta-Pipe, mm)
+# Поле 8x8 по 40 мм (диам. основания фигур 28 мм => запас 6 мм с каждой стороны),
+# рамка 22 мм, внешний размер 364x364 мм, толщина 14 мм + плитки 1.2 мм.
+units("mm")
+sq = 40
+rim = 22
+W = 8*sq + 2*rim
+floor_t = 2
+rim_h = 14
+tile_t = 1.2
+plate = 8*sq
+z_t = floor_t + 10 + tile_t/2
+
+_frame = box(W, W, rim_h) | translate(0, 0, rim_h/2) | bevel("vertical", 6, segs=4)
+board_frame = _frame | cut(box(plate, plate, 30), at=(0, 0, floor_t + 15)) | bevel("all", 0.5, segs=2) | mat("frame_wood", color=(0.27, 0.155, 0.085), roughness=0.45)
+
+board_slab = box(plate, plate, 10) | translate(0, 0, floor_t + 5) | mat("maple_base", color=(0.82, 0.68, 0.47), roughness=0.45)
+
+board_light = union([box(sq, sq, tile_t) | translate((((j%4)*2 + ((j//4)%2)) - 3.5)*sq, ((j//4) - 3.5)*sq, z_t) for j in range(32)]) | mat("maple", color=(0.86, 0.73, 0.52), roughness=0.4)
+board_dark = union([box(sq, sq, tile_t) | translate((((j%4)*2 + (((j//4)+1)%2)) - 3.5)*sq, ((j//4) - 3.5)*sq, z_t) for j in range(32)]) | mat("walnut", color=(0.36, 0.21, 0.11), roughness=0.4)
+
+# тонкая светлая жилка-инкрустация по рамке вокруг поля
+board_inlay = box(330, 330, 0.4) | translate(0, 0, 14.2) | cut(box(320, 320, 2), at=(0, 0, 14.2)) | mat("maple", color=(0.86, 0.73, 0.52), roughness=0.4)
