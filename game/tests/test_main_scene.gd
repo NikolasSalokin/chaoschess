@@ -22,6 +22,7 @@ func _init() -> void:
 	await _test_en_passant()
 	await _test_promotion()
 	await _test_checkmate()
+	await _test_camera_rotation()
 	if _fail == 0:
 		print("OK: все %d проверок сцены прошли" % _checks)
 		quit(0)
@@ -161,6 +162,21 @@ func _test_checkmate() -> void:
 			layer20 = true
 	_check(layer20, "оверлей результата показан")
 	_check(_main._status_markers.get_child_count() == 1, "король под матом подсвечен")
+
+
+func _test_camera_rotation() -> void:
+	print("Сцена: переворот камеры в локальном режиме")
+	_load("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1")
+	var cam := _main.get_node("Camera3D") as Camera3D
+	_main._apply_camera(0, false)
+	_check(abs(cam.rotation.y) < 0.01, "камера у белых")
+	_seq(Vector2i(4, 6), Vector2i(4, 4))
+	await _wait(1.0)
+	_check(abs(cam.rotation.y - PI) < 0.01, "после хода белых камера у чёрных")
+	_seq(Vector2i(4, 1), Vector2i(4, 3))
+	await _wait(1.0)
+	_check(abs(cam.rotation.y) < 0.01, "после хода чёрных камера у белых")
+	_main._apply_camera(0, false)
 
 
 func _load(fen: String) -> void:

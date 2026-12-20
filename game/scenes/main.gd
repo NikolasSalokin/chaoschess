@@ -1,6 +1,7 @@
 extends Node3D
 
 const Logic := preload("res://scripts/chess_logic.gd")
+const Bot := preload("res://scripts/chess_bot.gd")
 
 const BOARD_PATH := "res://assets/models/board/board.glb"
 const WHITE_DIR := "res://assets/models/white/"
@@ -15,6 +16,9 @@ const PROMOTION_NAMES := {"queen": "Ферзь", "rook": "Ладья", "bishop":
 var _board: Node3D
 var _outline_mat: ShaderMaterial
 var _pause_layer: CanvasLayer
+
+var _bot: RefCounted
+var _bot_color := -1
 
 var _logic: Logic
 var _piece_nodes: Dictionary = {}      # Vector2i(col, row) -> Node3D
@@ -33,6 +37,10 @@ var _mat_check: StandardMaterial3D
 var _mat_last: StandardMaterial3D
 var _turn_label: Label
 var _promotion_layer: CanvasLayer
+var _cam_tween: Tween
+
+const CAM_DIST := 0.55
+const CAM_TILT := PI / 6.0  # наклон 30° от вертикали
 
 
 func _ready() -> void:
@@ -42,12 +50,13 @@ func _ready() -> void:
 	_darken_board()
 	_init_markers()
 	_build_hud()
-	var cam := $Camera3D as Camera3D
-	var tilt := PI / 6.0  # наклон 30° от вертикали
-	cam.position = Vector3(0.0, 0.55 * cos(tilt), 0.55 * sin(tilt))
-	cam.rotation = Vector3(-PI / 2.0 + tilt, 0.0, 0.0)
+	_apply_camera(_logic.side_to_move, false)
 	$MenuLayer/MenuButton.pressed.connect(_on_menu_pressed)
+	if GameState.mode == "bot":
+		_bot = Bot.new()
+		_bot_color = Logic.BLACK
 	_update_status()
+	_maybe_bot_turn()
 
 
 func _on_menu_pressed() -> void:
@@ -516,6 +525,63 @@ func _do_move(move: Dictionary) -> void:
 	_busy = false
 	_check_game_end()
 	_update_status()
+	_maybe_rotate_camera()
+	_maybe_bot_turn()
+
+
+# ---------------------------------------------------------------- камера
+
+func _apply_camera(side: int, animate: bool) -> void:
+	var cam := $Camera3D as Camera3D
+	if _cam_tween != null and _cam_tween.is_valid():
+		_cam_tween.kill()
+	var z := CAM_DIST * sin(CAM_TILT)
+	var pos := Vector3(0.0, CAM_DIST * cos(CAM_TILT), z)
+	var rot := Vector3(-PI / 2.0 + CAM_TILT, 0.0, 0.0)
+	if side == Logic.BLACK:
+		pos.z = -z
+		rot.y = PI
+	if not animate:
+		cam.position = pos
+		cam.rotation = rot
+		return
+	_cam_tween = create_tween()
+	_cam_tween.tween_property(cam, "position", pos, 0.6) \
+		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_cam_tween.parallel().tween_property(cam, "rotation", rot, 0.6) \
+		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+
+
+func _maybe_rotate_camera() -> void:
+	if GameState.mode != "local":
+		return
+	_apply_camera(_logic.side_to_move, true)
+
+
+# ---------------------------------------------------------------- бот
+
+func _maybe_bot_turn() -> void:
+	if _bot == null or _game_over or _busy:
+		return
+	if _logic.side_to_move != _bot_color:
+		return
+	_bot_move()
+
+
+func _bot_move() -> void:
+	_busy = true
+	_turn_label.text = "Бот думает…"
+	await get_tree().process_frame
+	if not is_inside_tree():
+		return
+	var move: Dictionary = _bot.choose_move(_logic)
+	_busy = false
+	if _game_over:
+		return
+	if move.is_empty():
+		_update_status()
+		return
+	_do_move(move)
 
 
 func _show_last_move(from: Vector2i, to: Vector2i) -> void:
