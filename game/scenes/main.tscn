@@ -59,18 +59,14 @@ transform = Transform3D(1, 0, 0, 0, 0.5, 0.8660254, 0, -0.8660254, 0.5, 0, 0.476
 fov = 42.0
 attributes = SubResource("cam_attr")
 
-[node name="DirectionalLight3D" type="DirectionalLight3D" parent="."]
-transform = Transform3D(0.866, -0.354, 0.354, 0, 0.707, 0.707, -0.5, -0.612, 0.612, 0, 0.8, 0)
-light_color = Color(1, 0.98, 0.94, 1)
-light_energy = 1.6
+[node name="OverheadLight" type="DirectionalLight3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 0, 1, 0, -1, 0, 0, 2, 0)
+light_color = Color(0.95, 0.93, 0.9, 1)
+light_energy = 0.55
 shadow_enabled = true
-shadow_bias = 0.05
+shadow_bias = 0.08
 
-[node name="FillLight" type="DirectionalLight3D" parent="."]
-transform = Transform3D(-0.5, 0.354, -0.612, 0, 0.866, 0.5, 0.866, -0.354, 0.612, -0.6, 0.6, -0.6)
-light_color = Color(0.6, 0.7, 1, 1)
-light_energy = 0.4
-shadow_enabled = false
+
 
 [node name="Table" type="MeshInstance3D" parent="."]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.004, 0)

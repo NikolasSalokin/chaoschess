@@ -20,6 +20,11 @@ var _pause_layer: CanvasLayer
 var _bot: RefCounted
 var _bot_color := -1
 
+const CANDLE_X := 0.26
+var _candle_lights: Array[OmniLight3D] = []
+var _candle_flames: Array[MeshInstance3D] = []
+var _flicker_t := 0.0
+
 var _logic: Logic
 var _piece_nodes: Dictionary = {}      # Vector2i(col, row) -> Node3D
 var _selected := Vector2i(-1, -1)
@@ -47,6 +52,7 @@ func _ready() -> void:
 	_logic = Logic.new()
 	_place_board()
 	_place_armies()
+	_place_candles()
 	_darken_board()
 	_init_markers()
 	_build_hud()
@@ -170,6 +176,69 @@ func _place_board() -> void:
 func _place_armies() -> void:
 	for entry in _logic.get_all_pieces():
 		_spawn_piece(entry["piece"]["type"], entry["piece"]["color"], entry["sq"])
+
+
+## Свечи по бокам доски: тёплый антуражный свет, симметричный относительно
+## разворота камеры — со стороны обоих игроков освещение одинаковое.
+func _place_candles() -> void:
+	var wax := StandardMaterial3D.new()
+	wax.albedo_color = Color(0.92, 0.87, 0.78)
+	wax.roughness = 0.65
+	var holder_mat := StandardMaterial3D.new()
+	holder_mat.albedo_color = Color(0.25, 0.18, 0.12)
+	holder_mat.metallic = 0.6
+	holder_mat.roughness = 0.5
+	var flame_mat := StandardMaterial3D.new()
+	flame_mat.albedo_color = Color(0.1, 0.05, 0.02)
+	flame_mat.emission_enabled = true
+	flame_mat.emission = Color(1.0, 0.65, 0.25)
+	flame_mat.emission_energy_multiplier = 4.0
+	for x in [-CANDLE_X, CANDLE_X]:
+		var root := Node3D.new()
+		root.position = Vector3(x, 0.0, 0.0)
+		add_child(root)
+		var holder := MeshInstance3D.new()
+		var hm := CylinderMesh.new()
+		hm.top_radius = 0.024
+		hm.bottom_radius = 0.030
+		hm.height = 0.014
+		holder.mesh = hm
+		holder.material_override = holder_mat
+		holder.position = Vector3(0, 0.007, 0)
+		root.add_child(holder)
+		var stick := MeshInstance3D.new()
+		var sm := CylinderMesh.new()
+		sm.top_radius = 0.008
+		sm.bottom_radius = 0.011
+		sm.height = 0.10
+		stick.mesh = sm
+		stick.material_override = wax
+		stick.position = Vector3(0, 0.064, 0)
+		root.add_child(stick)
+		var flame := MeshInstance3D.new()
+		var fm := SphereMesh.new()
+		fm.radius = 0.006
+		fm.height = 0.014
+		flame.mesh = fm
+		flame.material_override = flame_mat
+		flame.position = Vector3(0, 0.118, 0)
+		root.add_child(flame)
+		var light := OmniLight3D.new()
+		light.position = Vector3(0, 0.128, 0)
+		light.light_color = Color(1.0, 0.72, 0.42)
+		light.light_energy = 0.8
+		light.omni_range = 1.3
+		root.add_child(light)
+		_candle_lights.append(light)
+		_candle_flames.append(flame)
+
+
+func _process(delta: float) -> void:
+	_flicker_t += delta
+	for i in _candle_lights.size():
+		var w := sin(_flicker_t * 8.0 + i * 2.7) * 0.6 + sin(_flicker_t * 19.0 + i * 1.1) * 0.4
+		_candle_lights[i].light_energy = 0.8 + 0.18 * w
+		_candle_flames[i].scale = Vector3.ONE * (1.0 + 0.18 * w)
 
 
 ## Пересобирает 3D-фигуры по текущему состоянию логики (загрузка позиции, моды).
