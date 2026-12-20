@@ -232,7 +232,7 @@ func _flat(color: Color) -> StyleBoxFlat:
 
 
 func _on_start_pressed() -> void:
-	get_tree().change_scene_to_file("res://scenes/game_mode.tscn")
+	get_tree().change_scene_to_file("res://scenes/variant_menu.tscn")
 
 
 func _on_settings_pressed() -> void:

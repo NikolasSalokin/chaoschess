@@ -33,6 +33,9 @@ var _legal_moves: Array = []
 var _busy := false
 var _game_over := false
 
+var _my_color := -1                 # цвет игрока в онлайн-режиме
+var _applying_remote := false       # идёт применение чужого хода (не отправлять обратно)
+
 var _markers: Node3D                   # подсветка выбранной фигуры и её ходов
 var _last_markers: Node3D              # подсветка последнего хода
 var _status_markers: Node3D            # красная клетка короля под шахом
@@ -62,6 +65,14 @@ func _ready() -> void:
 	if GameState.mode == "bot":
 		_bot = Bot.new()
 		_bot_color = Logic.BLACK
+	elif GameState.mode == "online":
+		_my_color = Logic.WHITE if GameState.my_color == "white" else Logic.BLACK
+		_apply_camera(_my_color, false)
+		Net.move_received.connect(_on_move_received)
+		Net.peer_left.connect(_on_peer_left)
+		Net.relay_disconnected.connect(_on_peer_left)
+		Net.sync_request_received.connect(_on_sync_request)
+		Net.sync_received.connect(_on_sync_received)
 	_update_status()
 	_maybe_bot_turn()
 
@@ -139,10 +150,6 @@ func _on_dim_click(event: InputEvent) -> void:
 
 func _restart() -> void:
 	get_tree().reload_current_scene()
-
-
-func _to_menu() -> void:
-	get_tree().change_scene_to_file("res://scenes/menu.tscn")
 
 
 func _settings() -> void:
@@ -495,10 +502,16 @@ func _on_square_clicked(sq: Vector2i) -> void:
 				_do_move(matches[0])
 			return
 	var piece = _logic.get_piece_at(sq)
-	if piece != null and piece["color"] == _logic.side_to_move:
+	if piece != null and piece["color"] == _logic.side_to_move and _can_control(piece["color"]):
 		_select(sq)
 	else:
 		_deselect()
+
+
+func _can_control(color: int) -> bool:
+	if GameState.mode != "online":
+		return true
+	return color == _my_color
 
 
 func _select(sq: Vector2i) -> void:
@@ -528,7 +541,7 @@ func _deselect() -> void:
 
 # ---------------------------------------------------------------- ход и анимация
 
-func _do_move(move: Dictionary, dur: float = MOVE_TIME) -> void:
+func _do_move(move: Dictionary, dur: float = MOVE_TIME, send: bool = true) -> void:
 	if _busy:
 		return
 	_busy = true
@@ -541,6 +554,8 @@ func _do_move(move: Dictionary, dur: float = MOVE_TIME) -> void:
 	if not _logic.make_move(move):
 		_busy = false
 		return
+	if send and GameState.mode == "online":
+		Net.send_move(move["from"], move["to"], move["promotion"])
 
 	# Снятые фигуры уменьшаются и исчезают, пока идёт ход.
 	for csq in move["captures"]:
@@ -597,6 +612,85 @@ func _do_move(move: Dictionary, dur: float = MOVE_TIME) -> void:
 	_update_status()
 	_maybe_rotate_camera()
 	_maybe_bot_turn()
+
+
+# ---------------------------------------------------------------- онлайн
+
+func _on_move_received(data: Dictionary) -> void:
+	var from_arr: Array = data.get("from", [])
+	var to_arr: Array = data.get("to", [])
+	if from_arr.size() < 2 or to_arr.size() < 2:
+		return
+	var from := Vector2i(int(from_arr[0]), int(from_arr[1]))
+	var to := Vector2i(int(to_arr[0]), int(to_arr[1]))
+	var promo: String = str(data.get("promotion", ""))
+	var move := _logic.find_legal_move(from, to, promo)
+	if move.is_empty():
+		# Рассинхрон: просим у соперника полную позицию.
+		Net.request_sync()
+		return
+	_do_move(move, MOVE_TIME, false)
+
+
+func _on_sync_request() -> void:
+	if _logic != null:
+		Net.send_sync(_logic.get_fen())
+
+
+func _on_sync_received(fen: String) -> void:
+	if _logic == null or fen.is_empty():
+		return
+	_logic.load_fen(fen)
+	_game_over = false
+	_rebuild_pieces()
+	_update_status()
+	_maybe_rotate_camera()
+
+
+func _on_peer_left() -> void:
+	if _game_over:
+		return
+	_game_over = true
+	_deselect()
+	_build_disconnect_overlay()
+
+
+func _build_disconnect_overlay() -> void:
+	var layer := CanvasLayer.new()
+	layer.layer = 20
+	add_child(layer)
+	var dim := ColorRect.new()
+	dim.color = Color(0, 0, 0, 0.5)
+	dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	layer.add_child(dim)
+	var center := CenterContainer.new()
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	layer.add_child(center)
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", _panel_style())
+	center.add_child(panel)
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 14)
+	panel.add_child(vbox)
+	var title := Label.new()
+	title.text = "Соперник отключился"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 26)
+	vbox.add_child(title)
+	var back := Button.new()
+	back.text = "В главное меню"
+	back.custom_minimum_size = Vector2(240, 44)
+	back.add_theme_font_size_override("font_size", 18)
+	back.pressed.connect(_to_menu)
+	vbox.add_child(back)
+
+
+func _to_menu() -> void:
+	Net.close()
+	GameState.mode = "local"
+	get_tree().change_scene_to_file("res://scenes/menu.tscn")
 
 
 # ---------------------------------------------------------------- камера
@@ -661,7 +755,11 @@ func _show_last_move(from: Vector2i, to: Vector2i) -> void:
 
 func _update_status() -> void:
 	var side: int = _logic.side_to_move
-	var text := "Ход белых" if side == Logic.WHITE else "Ход чёрных"
+	var text: String
+	if GameState.mode == "online":
+		text = "Ваш ход" if side == _my_color else "Ход соперника"
+	else:
+		text = "Ход белых" if side == Logic.WHITE else "Ход чёрных"
 	_clear_children(_status_markers)
 	if _logic.is_in_check(side):
 		text += " — шах!"

@@ -1,4 +1,5 @@
-*.blend1
-*.tmp
-.DS_Store
+build/
+*.o
+*.d
 .godot/
+server/node_modules/

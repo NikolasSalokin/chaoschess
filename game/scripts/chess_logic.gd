@@ -631,3 +631,51 @@ func load_fen(fen: String) -> void:
 		fullmove_number = int(parts[5])
 	history = []
 	last_result = RESULT_PLAYING
+
+
+## Сериализует текущую позицию в FEN (зеркало load_fen).
+## Используется для ресинхронизации в онлайн-режиме.
+func get_fen() -> String:
+	var map := {"pawn": "p", "knight": "n", "bishop": "b", "rook": "r", "queen": "q", "king": "k"}
+	var rows := []
+	for r in 8:
+		var s := ""
+		var empty := 0
+		for c in 8:
+			var p = board[r][c]
+			if p == null:
+				empty += 1
+				continue
+			if empty > 0:
+				s += str(empty)
+				empty = 0
+			var ch: String = map.get(p["type"], "p")
+			s += ch.to_upper() if p["color"] == WHITE else ch
+		if empty > 0:
+			s += str(empty)
+		rows.append(s)
+	var side := "w" if side_to_move == WHITE else "b"
+	var castle := ""
+	var wk = board[7][4]
+	if wk != null and wk["type"] == "king" and wk["color"] == WHITE and not wk["moved"]:
+		var wr7 = board[7][7]
+		var wr0 = board[7][0]
+		if wr7 != null and wr7["type"] == "rook" and not wr7["moved"]:
+			castle += "K"
+		if wr0 != null and wr0["type"] == "rook" and not wr0["moved"]:
+			castle += "Q"
+	var bk = board[0][4]
+	if bk != null and bk["type"] == "king" and bk["color"] == BLACK and not bk["moved"]:
+		var br7 = board[0][7]
+		var br0 = board[0][0]
+		if br7 != null and br7["type"] == "rook" and not br7["moved"]:
+			castle += "k"
+		if br0 != null and br0["type"] == "rook" and not br0["moved"]:
+			castle += "q"
+	if castle == "":
+		castle = "-"
+	var ep := "-"
+	if en_passant_target != null:
+		ep = String.chr(97 + en_passant_target.x) + str(8 - en_passant_target.y)
+	return "/".join(rows) + " " + side + " " + castle + " " + ep \
+		+ " " + str(halfmove_clock) + " " + str(fullmove_number)
