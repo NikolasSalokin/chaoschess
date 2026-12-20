@@ -9,6 +9,7 @@ const ACCENT_DARK := Color(0.70, 0.19, 0.28)
 var _lobby: Control
 var _lobby_status: Label
 var _lobby_code: LineEdit
+var _lobby_server: LineEdit
 var _connect_timer: SceneTreeTimer
 
 
@@ -154,6 +155,19 @@ func _build_lobby() -> void:
 	title.add_theme_font_size_override("font_size", 30)
 	vbox.add_child(title)
 
+	var server_row := HBoxContainer.new()
+	server_row.add_theme_constant_override("separation", 8)
+	vbox.add_child(server_row)
+	var server_label := Label.new()
+	server_label.text = "Сервер:"
+	server_label.add_theme_font_size_override("font_size", 16)
+	server_row.add_child(server_label)
+	_lobby_server = LineEdit.new()
+	_lobby_server.placeholder_text = "wss://… (пусто = локальный)"
+	_lobby_server.custom_minimum_size = Vector2(320, 0)
+	_lobby_server.add_theme_font_size_override("font_size", 16)
+	server_row.add_child(_lobby_server)
+
 	_lobby_status = Label.new()
 	_lobby_status.text = "Создайте комнату или подключитесь по коду."
 	_lobby_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -206,9 +220,9 @@ func _on_lobby_back() -> void:
 
 func _on_create_pressed() -> void:
 	_lobby_status.text = "Подключение к серверу…"
-	_connect_timer = get_tree().create_timer(5.0)
+	_connect_timer = get_tree().create_timer(15.0)
 	_connect_timer.timeout.connect(_on_connect_timeout)
-	Net.connect_to_relay()
+	Net.connect_to_relay(_lobby_server.text.strip_edges())
 	Net.create_room()
 
 
@@ -218,9 +232,9 @@ func _on_join_pressed() -> void:
 		_lobby_status.text = "Введите код комнаты."
 		return
 	_lobby_status.text = "Подключение к серверу…"
-	_connect_timer = get_tree().create_timer(5.0)
+	_connect_timer = get_tree().create_timer(15.0)
 	_connect_timer.timeout.connect(_on_connect_timeout)
-	Net.connect_to_relay()
+	Net.connect_to_relay(_lobby_server.text.strip_edges())
 	Net.join_room(code)
 
 
