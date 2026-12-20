@@ -10,6 +10,7 @@ const CELL := 0.04
 const PIECE_Y := 0.0132
 const OUTLINE_SHADER := "res://shaders/piece_outline.gdshader"
 const MOVE_TIME := 0.25
+const BOT_MOVE_TIME := 0.7  # ход бота анимируем медленнее, чтобы был сопоставим с ходом игрока
 const MARKER_Y := 0.0136
 const PROMOTION_NAMES := {"queen": "Ферзь", "rook": "Ладья", "bishop": "Слон", "knight": "Конь"}
 
@@ -527,7 +528,7 @@ func _deselect() -> void:
 
 # ---------------------------------------------------------------- ход и анимация
 
-func _do_move(move: Dictionary) -> void:
+func _do_move(move: Dictionary, dur: float = MOVE_TIME) -> void:
 	if _busy:
 		return
 	_busy = true
@@ -548,8 +549,8 @@ func _do_move(move: Dictionary) -> void:
 			continue
 		_piece_nodes.erase(csq)
 		var ct := create_tween()
-		ct.tween_interval(MOVE_TIME * 0.45)
-		ct.tween_property(cnode, "scale", Vector3(0.01, 0.01, 0.01), MOVE_TIME * 0.35)
+		ct.tween_interval(dur * 0.45)
+		ct.tween_property(cnode, "scale", Vector3(0.01, 0.01, 0.01), dur * 0.35)
 		ct.tween_callback(cnode.queue_free)
 
 	# Ходящая фигура плавно едет на новую клетку.
@@ -561,7 +562,7 @@ func _do_move(move: Dictionary) -> void:
 	_piece_nodes.erase(from)
 	_piece_nodes[to] = node
 	var tw := create_tween()
-	tw.tween_property(node, "position", _square_to_world(to), MOVE_TIME) \
+	tw.tween_property(node, "position", _square_to_world(to), dur) \
 		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 
 	# Ладья при рокировке.
@@ -574,7 +575,7 @@ func _do_move(move: Dictionary) -> void:
 			_piece_nodes.erase(rf)
 			_piece_nodes[rt] = rook
 			var rtw := create_tween()
-			rtw.tween_property(rook, "position", _square_to_world(rt), MOVE_TIME) \
+			rtw.tween_property(rook, "position", _square_to_world(rt), dur) \
 				.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 
 	_show_last_move(from, to)
@@ -650,7 +651,7 @@ func _bot_move() -> void:
 	if move.is_empty():
 		_update_status()
 		return
-	_do_move(move)
+	_do_move(move, BOT_MOVE_TIME)
 
 
 func _show_last_move(from: Vector2i, to: Vector2i) -> void:
