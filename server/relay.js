@@ -7,6 +7,31 @@ const { WebSocketServer } = require("ws");
 const PORT = process.env.PORT || 8081;
 const wss = new WebSocketServer({ port: PORT });
 
+// Keepalive: ping every 25s so throttled/proxied connections don't drop idle.
+// If a client misses two pings in a row, terminate it.
+const PING_INTERVAL_MS = 25000;
+let isAlive = new WeakMap();
+
+function pingAll() {
+  for (const ws of wss.clients) {
+    if (ws.readyState !== ws.OPEN) continue;
+    if (!isAlive.get(ws)) {
+      // Missed the previous ping -> connection is dead.
+      ws.terminate();
+      continue;
+    }
+    isAlive.set(ws, false);
+    try { ws.ping(); } catch { /* ignore */ }
+  }
+}
+
+wss.on("connection", (ws) => {
+  isAlive.set(ws, true);
+  ws.on("pong", () => { isAlive.set(ws, true); });
+});
+
+setInterval(pingAll, PING_INTERVAL_MS);
+
 /** @type {Map<string, {host: WebSocket, guest: WebSocket|null}>} */
 const rooms = new Map();
 
