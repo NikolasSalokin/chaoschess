@@ -1,6 +1,6 @@
 extends RefCounted
 
-## Прототипный шахматный бот: альфа-бета с quiescence-поиском.
+## Шахматный бот: альфа-бета с quiescence-поиском и уровнями сложности.
 ## Работает поверх chess_logic.gd, поэтому автоматически видит новые типы фигур
 ## (для них можно задать ценность через register_piece_value).
 
@@ -9,11 +9,67 @@ const Logic := preload("res://scripts/chess_logic.gd")
 const INF_SCORE := 1.0e9
 const MATE := 1.0e6
 const MAX_PLY := 24
+const MAX_QUIESCENCE_PLY := 8
+const DELTA_MARGIN := 200.0
 
-## Глубина основного поиска (1–2 для прототипа, 3+ заметно медленнее в GDScript).
+## Уровни сложности: чем выше — тем глубже поиск и меньше случайности.
+enum Difficulty { EASY, MEDIUM, HARD }
+
+## Имена уровней (для меню и сохранения в GameState).
+const DIFFICULTY_NAMES := {
+	Difficulty.EASY: "easy",
+	Difficulty.MEDIUM: "medium",
+	Difficulty.HARD: "hard",
+}
+
+## Подписи уровней для интерфейса.
+const DIFFICULTY_LABELS := {
+	Difficulty.EASY: "Лёгкий",
+	Difficulty.MEDIUM: "Средний",
+	Difficulty.HARD: "Сложный",
+}
+
+## Пресеты сложности. Глубина/время — сила поиска; eval_noise (сантипешки)
+## и random_move_chance (0..1) добавляют слабым уровням человеческие ошибки.
+const DIFFICULTY_PRESETS := {
+	Difficulty.EASY: {
+		"depth": 1,
+		"time_limit_ms": 400,
+		"use_quiescence": false,
+		"eval_noise": 90.0,
+		"random_move_chance": 0.25,
+	},
+	Difficulty.MEDIUM: {
+		"depth": 2,
+		"time_limit_ms": 800,
+		"use_quiescence": true,
+		"eval_noise": 20.0,
+		"random_move_chance": 0.0,
+	},
+	Difficulty.HARD: {
+		"depth": 3,
+		"time_limit_ms": 2000,
+		"use_quiescence": true,
+		"eval_noise": 0.0,
+		"random_move_chance": 0.0,
+	},
+}
+
+## Текущая сложность (значение enum Difficulty). Меняется через set_difficulty().
+var difficulty: int = Difficulty.HARD
+
+## Глубина основного поиска (задаётся пресетом сложности).
 var depth := 3
 ## Мягкий лимит времени на ход, мс. Поиск прерывается, если не успевает.
-var time_limit_ms := 900
+var time_limit_ms := 2000
+## Доигрывать взятия в quiescence-поиске (без этого бот «зевает» размены).
+var use_quiescence := true
+## Разброс оценки при выборе хода, сантипешки (0 — строгий выбор).
+var eval_noise := 0.0
+## Шанс [0..1] сыграть случайный легальный ход.
+var random_move_chance := 0.0
+## Глубина, которую поиск реально успел завершить в прошлом choose_move (0 — не было поиска).
+var last_depth_reached := 0
 
 ## Ценность фигур в сантипешках. Новые типы можно добавлять.
 var piece_values: Dictionary = {
@@ -28,6 +84,51 @@ var default_piece_value := 300.0
 
 var _deadline_ms := 0
 var _aborted := false
+var _rng := RandomNumberGenerator.new()
+
+# Эвристики упорядочивания ходов (killer + history), сбрасываются на каждом ходу.
+var _killers: Array = []       # [ply] -> [key1, key2]
+var _history: Dictionary = {}  # key хода -> бонус за отсечения
+
+
+func _init(level = Difficulty.HARD) -> void:
+	_rng.randomize()
+	set_difficulty(level)
+
+
+## Устанавливает сложность бота. level — значение enum Difficulty или его имя
+## ("easy", "medium", "hard", регистр не важен). Пресет сбрасывает depth,
+## time_limit_ms, use_quiescence, eval_noise и random_move_chance.
+func set_difficulty(level) -> void:
+	var id := _resolve_difficulty(level)
+	if id < 0:
+		push_warning("ChessBot: неизвестная сложность «%s»" % [str(level)])
+		return
+	difficulty = id
+	var preset: Dictionary = DIFFICULTY_PRESETS[id]
+	depth = preset["depth"]
+	time_limit_ms = preset["time_limit_ms"]
+	use_quiescence = preset["use_quiescence"]
+	eval_noise = preset["eval_noise"]
+	random_move_chance = preset["random_move_chance"]
+
+
+## Имя текущего уровня сложности: "easy", "medium" или "hard".
+func get_difficulty_name() -> String:
+	return DIFFICULTY_NAMES.get(difficulty, "")
+
+
+func _resolve_difficulty(level) -> int:
+	if level is int:
+		return level if DIFFICULTY_PRESETS.has(level) else -1
+	if level is StringName:
+		level = String(level)
+	if level is String:
+		var key: String = str(level).strip_edges().to_lower()
+		for id in DIFFICULTY_NAMES:
+			if DIFFICULTY_NAMES[id] == key:
+				return id
+	return -1
 
 
 func register_piece_value(type: String, value: float) -> void:
@@ -39,25 +140,36 @@ func register_piece_value(type: String, value: float) -> void:
 func choose_move(logic) -> Dictionary:
 	_deadline_ms = Time.get_ticks_msec() + time_limit_ms
 	_aborted = false
+	last_depth_reached = 0
+	_killers.clear()
+	for i in MAX_PLY:
+		_killers.append([-1, -1])
+	_history.clear()
 	var root_moves := _legal_moves_for(logic)
 	if root_moves.is_empty():
 		return {}
+	# Слабый уровень иногда играет случайный легальный ход.
+	if random_move_chance > 0.0 and _rng.randf() < random_move_chance:
+		return root_moves[_rng.randi_range(0, root_moves.size() - 1)]
 	_order_moves(logic, root_moves)
 	var best_move: Dictionary = root_moves[0]
-	for d in range(1, depth + 1):
-		var result := _search_root(logic, d)
+	var best_key := -1
+	for d in range(1, maxi(depth, 1) + 1):
+		var result := _search_root(logic, d, best_key)
 		if _aborted:
 			break
 		if not result.is_empty():
 			best_move = result["move"]
+			best_key = _move_key(best_move)
+			last_depth_reached = d
 	return best_move
 
 
-func _search_root(logic, search_depth: int) -> Dictionary:
+func _search_root(logic, search_depth: int, first_key: int = -1) -> Dictionary:
 	var moves := _legal_moves_for(logic)
 	if moves.is_empty():
 		return {}
-	_order_moves(logic, moves)
+	_order_moves(logic, moves, -1, first_key)
 	var best_move: Dictionary = moves[0]
 	var best_score := -INF_SCORE
 	var alpha := -INF_SCORE
@@ -69,6 +181,8 @@ func _search_root(logic, search_depth: int) -> Dictionary:
 		var rec: Dictionary = logic._apply_move(m)
 		var score: float = -_negamax(logic, search_depth - 1, -beta, -alpha, 1)
 		logic._revert_move(rec)
+		if eval_noise > 0.0:
+			score += _rng.randf_range(-eval_noise, eval_noise)
 		if score > best_score:
 			best_score = score
 			best_move = m
@@ -81,14 +195,21 @@ func _negamax(logic, search_depth: int, alpha: float, beta: float, ply: int) -> 
 	if Time.get_ticks_msec() >= _deadline_ms:
 		_aborted = true
 		return _evaluate(logic)
+	if ply >= MAX_PLY:
+		return _evaluate(logic)
 	if search_depth <= 0:
-		return _quiescence(logic, alpha, beta, ply)
+		# На горизонте доигрываем взятия; если королю шах — ищем ответы,
+		# чтобы видеть мат на последнем полуходе (продление в шахе).
+		if not logic.is_in_check(logic.side_to_move):
+			if use_quiescence:
+				return _quiescence(logic, alpha, beta, ply)
+			return _evaluate(logic)
 	var moves := _legal_moves_for(logic)
 	if moves.is_empty():
 		if logic.is_in_check(logic.side_to_move):
 			return -MATE + ply
 		return 0.0
-	_order_moves(logic, moves)
+	_order_moves(logic, moves, ply)
 	var best := -INF_SCORE
 	for m in moves:
 		var rec: Dictionary = logic._apply_move(m)
@@ -101,6 +222,7 @@ func _negamax(logic, search_depth: int, alpha: float, beta: float, ply: int) -> 
 		if best > alpha:
 			alpha = best
 		if alpha >= beta:
+			_note_cutoff(m, ply, search_depth)
 			break
 	return best
 
@@ -111,27 +233,49 @@ func _quiescence(logic, alpha: float, beta: float, ply: int) -> float:
 		_aborted = true
 		return _evaluate(logic)
 	var stand := _evaluate(logic)
-	if stand >= beta:
-		return beta
-	if stand > alpha:
-		alpha = stand
-	if ply >= MAX_PLY:
-		return alpha
+	var best := stand
+	if best >= beta:
+		return best
+	if best > alpha:
+		alpha = best
+	if ply >= MAX_QUIESCENCE_PLY:
+		return best
 	var moves := _legal_captures(logic)
 	if moves.is_empty():
-		return alpha
+		return best
 	_order_moves(logic, moves)
 	for m in moves:
+		if Time.get_ticks_msec() >= _deadline_ms:
+			_aborted = true
+			return best
+		# Delta pruning: даже с запасом взятие не дотянет до alpha — пропускаем.
+		var gain := _capture_gain(logic, m)
+		if stand + gain + DELTA_MARGIN < alpha:
+			continue
 		var rec: Dictionary = logic._apply_move(m)
 		var score: float = -_quiescence(logic, -beta, -alpha, ply + 1)
 		logic._revert_move(rec)
 		if _aborted:
-			return alpha
-		if score >= beta:
-			return beta
-		if score > alpha:
-			alpha = score
-	return alpha
+			return best
+		if score > best:
+			best = score
+		if best > alpha:
+			alpha = best
+		if alpha >= beta:
+			break
+	return best
+
+
+## Материальная выгода взятия/превращения в сантипешках (для delta pruning).
+func _capture_gain(logic, m: Dictionary) -> float:
+	var gain := 0.0
+	for csq in m["captures"]:
+		var cap = logic.get_piece_at(csq)
+		if cap != null:
+			gain += piece_values.get(cap["type"], default_piece_value)
+	if m["promotion"] != "":
+		gain += piece_values.get(m["promotion"], default_piece_value)
+	return gain
 
 
 # ---------------------------------------------------------------- оценка
@@ -169,46 +313,161 @@ func _pst(type: String, row: int, col: int, color: int) -> float:
 # ---------------------------------------------------------------- генерация ходов
 
 func _legal_moves_for(logic) -> Array:
+	var side: int = logic.side_to_move
+	var enemy: int = Logic.opposite(side)
+	var ksq: Vector2i = logic.get_king_square(side)
+	# Оптимизация: обычные фигуры без связок и не в шахе заведомо ходят легально.
+	# При кастомных генераторах атак — консервативно проверяем каждый ход.
+	var standard: bool = logic.custom_attack_generators.is_empty()
+	var in_check := false
+	var pinned: Dictionary = {}
+	if standard:
+		in_check = logic._is_attacked(logic.board, ksq, enemy)
+		if not in_check:
+			pinned = _find_pinned(logic, ksq, side, enemy)
 	var out: Array = []
 	for row in 8:
 		for col in 8:
 			var p = logic.board[row][col]
-			if p != null and p["color"] == logic.side_to_move:
-				out.append_array(logic.get_legal_moves(Vector2i(col, row)))
+			if p == null or p["color"] != side:
+				continue
+			var from := Vector2i(col, row)
+			var maybe_pinned: bool = pinned.has(from)
+			for m in logic.get_pseudo_moves(from):
+				if standard and not in_check and m["type"] != "king" \
+						and not maybe_pinned and m["special"] != "en_passant":
+					out.append(m)
+					continue
+				var rec: Dictionary = logic._apply_move(m)
+				var new_ksq: Vector2i = m["to"] if m["type"] == "king" else ksq
+				var illegal: bool = logic._is_attacked(logic.board, new_ksq, enemy)
+				logic._revert_move(rec)
+				if not illegal:
+					out.append(m)
 	return out
 
 
 func _legal_captures(logic) -> Array:
+	var side: int = logic.side_to_move
+	var enemy: int = Logic.opposite(side)
+	var ksq: Vector2i = logic.get_king_square(side)
+	var standard: bool = logic.custom_attack_generators.is_empty()
+	var in_check := false
+	var pinned: Dictionary = {}
+	if standard:
+		in_check = logic._is_attacked(logic.board, ksq, enemy)
+		if not in_check:
+			pinned = _find_pinned(logic, ksq, side, enemy)
 	var out: Array = []
 	for row in 8:
 		for col in 8:
 			var p = logic.board[row][col]
-			if p != null and p["color"] == logic.side_to_move:
-				for m in logic.get_legal_moves(Vector2i(col, row)):
-					if not m["captures"].is_empty() or m["promotion"] != "":
-						out.append(m)
+			if p == null or p["color"] != side:
+				continue
+			var from := Vector2i(col, row)
+			var maybe_pinned: bool = pinned.has(from)
+			for m in logic.get_pseudo_moves(from):
+				if m["captures"].is_empty() and m["promotion"] == "":
+					continue
+				if standard and not in_check and m["type"] != "king" \
+						and not maybe_pinned and m["special"] != "en_passant":
+					out.append(m)
+					continue
+				var rec: Dictionary = logic._apply_move(m)
+				var new_ksq: Vector2i = m["to"] if m["type"] == "king" else ksq
+				var illegal: bool = logic._is_attacked(logic.board, new_ksq, enemy)
+				logic._revert_move(rec)
+				if not illegal:
+					out.append(m)
 	return out
 
 
-## Упорядочивание ходов: сначала взятия (MVV-LVA), затем превращения и рокировка.
-func _order_moves(logic, moves: Array) -> void:
+## Клетки своих фигур, прикрывающих короля от вражеских слона/ладьи/ферзя (связки).
+func _find_pinned(logic, ksq: Vector2i, side: int, enemy: int) -> Dictionary:
+	var pinned: Dictionary = {}
+	var dirs: Array = [
+		Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1),
+		Vector2i(1, 1), Vector2i(1, -1), Vector2i(-1, 1), Vector2i(-1, -1),
+	]
+	for d in dirs:
+		var cur: Vector2i = ksq + d
+		var blocker := Vector2i(-1, -1)
+		while Logic.in_bounds(cur):
+			var p = logic.board[cur.y][cur.x]
+			if p != null:
+				if blocker == Vector2i(-1, -1):
+					if p["color"] != side:
+						break
+					blocker = cur
+				else:
+					if p["color"] == enemy:
+						var t: String = p["type"]
+						var diagonal: bool = d.x != 0 and d.y != 0
+						if t == "queen" or (diagonal and t == "bishop") or (not diagonal and t == "rook"):
+							pinned[blocker] = true
+					break
+			cur += d
+	return pinned
+
+
+## Упорядочивание ходов: PV → взятия (MVV-LVA) → превращения/рокировка → killer → history.
+## ply < 0 — корень или quiescence (killer/history не используются).
+func _order_moves(logic, moves: Array, ply: int = -1, preferred_key: int = -1) -> void:
+	var killer1 := -1
+	var killer2 := -1
+	if ply >= 0 and ply < _killers.size():
+		var k: Array = _killers[ply]
+		killer1 = k[0]
+		killer2 = k[1]
 	var scored: Array = []
 	for m in moves:
 		var s := 0.0
+		var key := _move_key(m)
+		if key == preferred_key:
+			s += 100000.0
+		var tactical := false
 		for csq in m["captures"]:
 			var cap = logic.get_piece_at(csq)
 			if cap != null:
 				s += piece_values.get(cap["type"], default_piece_value) * 10.0
 				s -= piece_values.get(m["type"], default_piece_value)
+				tactical = true
 		if m["promotion"] != "":
 			s += piece_values.get(m["promotion"], default_piece_value)
+			tactical = true
 		if m["special"] == "castling":
 			s += 40.0
+		if not tactical:
+			if key == killer1:
+				s += 900.0
+			elif key == killer2:
+				s += 800.0
+			else:
+				s += minf(_history.get(key, 0.0), 600.0)
 		scored.append({"s": s, "m": m})
 	scored.sort_custom(func(a, b) -> bool: return a["s"] > b["s"])
 	moves.clear()
 	for e in scored:
 		moves.append(e["m"])
+
+
+func _move_key(m: Dictionary) -> int:
+	var f: Vector2i = m["from"]
+	var t: Vector2i = m["to"]
+	return ((f.y * 8 + f.x) * 64) + (t.y * 8 + t.x)
+
+
+## Запоминает тихий ход, вызвавший отсечение: killer для глубины ply и history-бонус.
+func _note_cutoff(m: Dictionary, ply: int, search_depth: int) -> void:
+	if not m["captures"].is_empty() or m["promotion"] != "" or m["special"] == "castling":
+		return
+	var key := _move_key(m)
+	if ply >= 0 and ply < _killers.size():
+		var k: Array = _killers[ply]
+		if k[0] != key:
+			k[1] = k[0]
+			k[0] = key
+	_history[key] = minf(_history.get(key, 0.0) + float(search_depth) * float(search_depth), 600.0)
 
 
 # ---------------------------------------------------------------- позиционные таблицы
