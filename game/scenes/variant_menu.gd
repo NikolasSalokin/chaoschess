@@ -65,18 +65,18 @@ func _connect_buttons() -> void:
 
 func _on_classic_pressed() -> void:
 	GameState.variant = "classic"
-	get_tree().change_scene_to_file("res://scenes/game_mode.tscn")
+	Transitions.goto_scene("res://scenes/game_mode.tscn")
 
 
 func _on_threed_pressed() -> void:
 	GameState.variant = "3d"
-	get_tree().change_scene_to_file("res://scenes/game_mode.tscn")
+	Transitions.goto_scene("res://scenes/game_mode.tscn")
 
 
 func _on_dlc_pressed() -> void:
 	GameState.variant = "dlc"
-	get_tree().change_scene_to_file("res://scenes/game_mode.tscn")
+	Transitions.goto_scene("res://scenes/game_mode.tscn")
 
 
 func _on_back_pressed() -> void:
-	get_tree().change_scene_to_file("res://scenes/menu.tscn")
+	Transitions.goto_scene("res://scenes/menu.tscn")

@@ -67,11 +67,11 @@ func _connect_buttons() -> void:
 
 func _on_difficulty_pressed(difficulty: String) -> void:
 	GameState.bot_difficulty = difficulty
-	get_tree().change_scene_to_file(GameState.main_scene_path())
+	Transitions.goto_scene(GameState.main_scene_path())
 
 
 func _on_back_pressed() -> void:
-	get_tree().change_scene_to_file("res://scenes/game_mode.tscn")
+	Transitions.goto_scene("res://scenes/game_mode.tscn")
 
 
 func _flat(color: Color) -> StyleBoxFlat:

@@ -128,12 +128,12 @@ func _style_lobby_button(btn: Button, font_size: int = 16) -> void:
 
 func _on_bot_pressed() -> void:
 	GameState.mode = "bot"
-	get_tree().change_scene_to_file("res://scenes/difficulty_menu.tscn")
+	Transitions.goto_scene("res://scenes/difficulty_menu.tscn")
 
 
 func _on_local_pressed() -> void:
 	GameState.mode = "local"
-	get_tree().change_scene_to_file(GameState.main_scene_path())
+	Transitions.goto_scene(GameState.main_scene_path())
 
 
 func _on_online_pressed() -> void:
@@ -142,7 +142,7 @@ func _on_online_pressed() -> void:
 
 
 func _on_back_pressed() -> void:
-	get_tree().change_scene_to_file("res://scenes/menu.tscn")
+	Transitions.goto_scene("res://scenes/menu.tscn")
 
 
 func _show_wip(text: String) -> void:
@@ -502,4 +502,4 @@ func _start_online(color: String) -> void:
 	GameState.mode = "online"
 	GameState.my_color = color
 	_lobby.visible = false
-	get_tree().change_scene_to_file(GameState.main_scene_path())
+	Transitions.goto_scene(GameState.main_scene_path())

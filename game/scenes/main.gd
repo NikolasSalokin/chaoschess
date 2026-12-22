@@ -162,7 +162,7 @@ func _on_dim_click(event: InputEvent) -> void:
 
 
 func _restart() -> void:
-	get_tree().reload_current_scene()
+	Transitions.reload_scene()
 
 
 func _settings() -> void:
@@ -800,7 +800,7 @@ func _build_disconnect_overlay() -> void:
 func _to_menu() -> void:
 	Net.close()
 	GameState.mode = "local"
-	get_tree().change_scene_to_file("res://scenes/menu.tscn")
+	Transitions.goto_scene("res://scenes/menu.tscn")
 
 
 # ---------------------------------------------------------------- камера
