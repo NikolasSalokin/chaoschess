@@ -44,6 +44,7 @@ var _pause_layer: CanvasLayer
 
 var _bot: RefCounted
 var _bot_color := -1
+var _my_color := -1                 # цвет игрока в онлайн-режиме
 
 var _piece_nodes: Dictionary = {}      # Vector3i(x, y, z) -> Node3D
 var _selected := Vector3i(-1, -1, -1)
@@ -94,7 +95,18 @@ func _ready() -> void:
 		_bot = Bot.new(GameState.bot_difficulty)
 		_bot_color = Logic.BLACK
 	elif GameState.mode == "online":
-		_build_unsupported_overlay()
+		_my_color = Logic.WHITE if GameState.my_color == "white" else Logic.BLACK
+		_yaw = 0.0 if _my_color == Logic.WHITE else PI
+		_update_camera()
+		Net.move_received.connect(_on_move_received)
+		Net.peer_left.connect(_on_peer_left)
+		Net.relay_disconnected.connect(_on_peer_left)
+		Net.sync_request_received.connect(_on_sync_request)
+		Net.sync_received.connect(_on_sync_received)
+		Net.peer_disconnected.connect(_on_peer_disconnected)
+		Net.peer_rejoined.connect(_on_peer_rejoined)
+		Net.reconnecting.connect(_on_reconnecting)
+		Net.rejoined.connect(_on_rejoined)
 	_update_status()
 	_maybe_bot_turn()
 
@@ -373,6 +385,18 @@ func _process(delta: float) -> void:
 func _place_armies() -> void:
 	for entry in _logic.get_all_pieces():
 		_spawn_piece(entry["piece"]["type"], entry["piece"]["color"], entry["sq"])
+
+
+## Пересобирает фигуры по текущему состоянию логики (ресинхронизация в онлайне).
+func _rebuild_pieces() -> void:
+	for sq in _piece_nodes.keys():
+		var n: Node3D = _piece_nodes[sq]
+		if is_instance_valid(n):
+			n.queue_free()
+	_piece_nodes.clear()
+	_deselect()
+	_clear_children(_last_markers)
+	_place_armies()
 
 
 func _spawn_piece(piece_type: String, color: int, sq: Vector3i) -> Node3D:
@@ -800,10 +824,16 @@ func _on_square_clicked(sq: Vector3i) -> void:
 				_do_move(matches[0])
 			return
 	var piece = _logic.get_piece_at(sq)
-	if piece != null and piece["color"] == _logic.side_to_move:
+	if piece != null and piece["color"] == _logic.side_to_move and _can_control(piece["color"]):
 		_select(sq)
 	else:
 		_deselect()
+
+
+func _can_control(color: int) -> bool:
+	if GameState.mode != "online":
+		return true
+	return color == _my_color
 
 
 func _select(sq: Vector3i) -> void:
@@ -831,7 +861,7 @@ func _deselect() -> void:
 
 # ---------------------------------------------------------------- ход и анимация
 
-func _do_move(move: Dictionary, dur: float = MOVE_TIME) -> void:
+func _do_move(move: Dictionary, dur: float = MOVE_TIME, send: bool = true) -> void:
 	if _busy:
 		return
 	_busy = true
@@ -844,6 +874,8 @@ func _do_move(move: Dictionary, dur: float = MOVE_TIME) -> void:
 	if not _logic.make_move(move):
 		_busy = false
 		return
+	if send and GameState.mode == "online":
+		Net.send_move(move["from"], move["to"], move["promotion"])
 
 	for csq in move["captures"]:
 		var cnode: Node3D = _piece_nodes.get(csq)
@@ -895,7 +927,11 @@ func _show_last_move(from: Vector3i, to: Vector3i) -> void:
 
 func _update_status() -> void:
 	var side: int = _logic.side_to_move
-	var text: String = "Ход белых" if side == Logic.WHITE else "Ход чёрных"
+	var text: String
+	if GameState.mode == "online":
+		text = "Ваш ход" if side == _my_color else "Ход соперника"
+	else:
+		text = "Ход белых" if side == Logic.WHITE else "Ход чёрных"
 	_clear_children(_status_markers)
 	if _logic.is_in_check(side):
 		text += " — шах!"
@@ -931,6 +967,99 @@ func _bot_move() -> void:
 		_update_status()
 		return
 	_do_move(move, BOT_MOVE_TIME)
+
+
+# ---------------------------------------------------------------- онлайн
+
+func _on_move_received(data: Dictionary) -> void:
+	var from_arr: Array = data.get("from", [])
+	var to_arr: Array = data.get("to", [])
+	if from_arr.size() < 3 or to_arr.size() < 3:
+		return
+	var from := Vector3i(int(from_arr[0]), int(from_arr[1]), int(from_arr[2]))
+	var to := Vector3i(int(to_arr[0]), int(to_arr[1]), int(to_arr[2]))
+	var promo: String = str(data.get("promotion", ""))
+	var move := _logic.find_legal_move(from, to, promo)
+	if move.is_empty():
+		# Рассинхрон: просим у соперника полную позицию.
+		Net.request_sync()
+		return
+	_do_move(move, MOVE_TIME, false)
+
+
+func _on_sync_request() -> void:
+	if _logic != null:
+		Net.send_sync(_logic.get_fen())
+
+
+func _on_sync_received(fen: String) -> void:
+	if _logic == null or fen.is_empty():
+		return
+	_logic.load_fen(fen)
+	_game_over = false
+	_rebuild_pieces()
+	_update_status()
+
+
+func _on_peer_left() -> void:
+	if _game_over:
+		return
+	_game_over = true
+	_deselect()
+	_build_disconnect_overlay()
+
+
+## Соперник оборвался, но может вернуться в течение 60 с (relay держит комнату).
+func _on_peer_disconnected() -> void:
+	if _game_over or _turn_label == null:
+		return
+	_turn_label.text = "Соперник переподключется…"
+
+
+func _on_peer_rejoined() -> void:
+	if _game_over:
+		return
+	_update_status()
+	Net.request_sync()
+
+
+func _on_reconnecting() -> void:
+	if _game_over or _turn_label == null:
+		return
+	_turn_label.text = "Переподключение…"
+
+
+func _on_rejoined(_color: String) -> void:
+	if _game_over:
+		return
+	_update_status()
+
+
+func _build_disconnect_overlay() -> void:
+	var layer := CanvasLayer.new()
+	layer.layer = 20
+	add_child(layer)
+	var dim := ColorRect.new()
+	dim.color = Color(0, 0, 0, 0.5)
+	dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	layer.add_child(dim)
+	var center := CenterContainer.new()
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	layer.add_child(center)
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", _panel_style())
+	center.add_child(panel)
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 14)
+	panel.add_child(vbox)
+	var title := Label.new()
+	title.text = "Соперник отключился"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 26)
+	vbox.add_child(title)
+	vbox.add_child(_pause_button("В главное меню", _to_menu))
 
 
 # ---------------------------------------------------------------- конец партии
@@ -1035,40 +1164,3 @@ func _choose_promotion(move: Dictionary) -> void:
 
 # ---------------------------------------------------------------- неподдерживаемые режимы
 
-func _build_unsupported_overlay() -> void:
-	var layer := CanvasLayer.new()
-	layer.layer = 30
-	add_child(layer)
-	var dim := ColorRect.new()
-	dim.color = Color(0, 0, 0, 0.6)
-	dim.mouse_filter = Control.MOUSE_FILTER_STOP
-	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	layer.add_child(dim)
-	var center := CenterContainer.new()
-	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	layer.add_child(center)
-	var panel := PanelContainer.new()
-	panel.mouse_filter = Control.MOUSE_FILTER_STOP
-	panel.add_theme_stylebox_override("panel", _panel_style())
-	center.add_child(panel)
-	var vbox := VBoxContainer.new()
-	vbox.add_theme_constant_override("separation", 14)
-	panel.add_child(vbox)
-	var title := Label.new()
-	title.text = "Трёхмерный режим"
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 28)
-	vbox.add_child(title)
-	var sub := Label.new()
-	sub.text = "Онлайн в 3D пока недоступен —\nдоступна локальная игра на двоих."
-	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	sub.add_theme_font_size_override("font_size", 16)
-	vbox.add_child(sub)
-	vbox.add_child(_pause_button("Играть локально", _play_local))
-	vbox.add_child(_pause_button("В главное меню", _to_menu))
-
-
-func _play_local() -> void:
-	GameState.mode = "local"
-	get_tree().reload_current_scene()

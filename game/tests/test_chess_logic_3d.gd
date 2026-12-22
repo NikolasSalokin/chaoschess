@@ -21,6 +21,7 @@ func _init() -> void:
 	_test_stalemate()
 	_test_promotion()
 	_test_make_and_undo()
+	_test_fen_roundtrip()
 
 	if _fail == 0:
 		print("OK: все %d проверок прошли" % _checks)
@@ -304,3 +305,30 @@ func _test_make_and_undo() -> void:
 	_check(logic.side_to_move == Logic3D.WHITE, "после отката ход белых")
 	_check(logic.get_piece_at(Vector3i(1, 7, 0))["type"] == "knight", "конь вернулся на b1")
 	_check(logic.get_piece_at(Vector3i(2, 5, 0)) == null, "клетка c3 снова пуста")
+
+
+func _test_fen_roundtrip() -> void:
+	var logic = Logic3D.new()
+	var move: Dictionary = logic.find_legal_move(Vector3i(4, 6, 0), Vector3i(4, 5, 0))
+	_check(logic.make_move(move), "ход пешки для FEN применён")
+	var fen: String = logic.get_fen()
+	_check(fen.split(" ")[0].split("|").size() == 8, "FEN: 8 слоёв")
+	var copy = Logic3D.new()
+	copy.load_fen(fen)
+	_check(copy.side_to_move == Logic3D.BLACK, "FEN: сторона хода чёрных")
+	_check(copy.get_all_pieces().size() == 32, "FEN: 32 фигуры")
+	_check(copy.get_piece_at(Vector3i(4, 6, 0)) == null, "FEN: e2 пуста")
+	var p = copy.get_piece_at(Vector3i(4, 5, 0))
+	_check(p != null and p["type"] == "pawn" and p["color"] == Logic3D.WHITE,
+		"FEN: белая пешка на e3")
+	# Ход на другой слой и превращение переживают сериализацию.
+	copy.place_piece(Vector3i(0, 0, 3), "queen", Logic3D.BLACK)
+	var fen2: String = copy.get_fen()
+	var copy2 = Logic3D.new()
+	copy2.load_fen(fen2)
+	var q = copy2.get_piece_at(Vector3i(0, 0, 3))
+	_check(q != null and q["type"] == "queen" and q["color"] == Logic3D.BLACK,
+		"FEN: чёрный ферзь на слое 3")
+	_check(copy2.side_to_move == Logic3D.BLACK, "FEN: сторона хода сохранилась")
+	# Загрузка FEN сбрасывает историю.
+	_check(copy2.history.is_empty(), "FEN: история очищена")

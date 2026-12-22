@@ -177,10 +177,17 @@ func cancel_match() -> void:
 		_send_raw("cancel_quick", {})
 
 
-func send_move(from: Vector2i, to: Vector2i, promotion: String) -> void:
+func send_move(from, to, promotion: String) -> void:
+	# from/to — Vector2i (2D) или Vector3i (3D): в JSON уходит [x,y] или [x,y,z].
+	var from_arr: Array = [from.x, from.y]
+	var to_arr: Array = [to.x, to.y]
+	if from is Vector3i:
+		from_arr.append(from.z)
+	if to is Vector3i:
+		to_arr.append(to.z)
 	_send_raw("move", {
-		"from": [from.x, from.y],
-		"to": [to.x, to.y],
+		"from": from_arr,
+		"to": to_arr,
 		"promotion": promotion,
 	})
 

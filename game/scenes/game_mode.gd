@@ -137,9 +137,6 @@ func _on_local_pressed() -> void:
 
 
 func _on_online_pressed() -> void:
-	if GameState.variant == "3d":
-		_show_wip("Онлайн в 3D пока недоступен —\nдоступны обычные шахматы.")
-		return
 	_reset_lobby()
 	_lobby.visible = true
 

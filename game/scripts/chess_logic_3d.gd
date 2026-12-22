@@ -150,6 +150,67 @@ func get_piece_at(sq: Vector3i):
 	return board[sq.z][sq.y][sq.x]
 
 
+## Сериализует позицию в строку для синхронизации в онлайне:
+## 8 слоёв через "|", в каждом слое 8 рядов (y=0..7) через "/", фигуры —
+## буквы как в FEN (заглавные — белые), затем сторона хода, halfmove, fullmove.
+func get_fen() -> String:
+	var map := {"pawn": "p", "knight": "n", "bishop": "b", "rook": "r", "queen": "q", "king": "k"}
+	var layers := []
+	for z in 8:
+		var rows := []
+		for y in 8:
+			var s := ""
+			var empty := 0
+			for x in 8:
+				var p = board[z][y][x]
+				if p == null:
+					empty += 1
+					continue
+				if empty > 0:
+					s += str(empty)
+					empty = 0
+				var ch: String = map.get(p["type"], "p")
+				s += ch.to_upper() if p["color"] == WHITE else ch
+			if empty > 0:
+				s += str(empty)
+			rows.append(s)
+		layers.append("/".join(rows))
+	var side := "w" if side_to_move == WHITE else "b"
+	return "|".join(layers) + " " + side + " " + str(halfmove_clock) + " " + str(fullmove_number)
+
+
+## Зеркало get_fen(): загружает позицию из строки синхронизации.
+func load_fen(fen: String) -> void:
+	reset()
+	clear_board()
+	var parts := fen.strip_edges().split(" ", false)
+	if parts.is_empty():
+		return
+	var layers := parts[0].split("|")
+	var map := {"p": "pawn", "n": "knight", "b": "bishop", "r": "rook", "q": "queen", "k": "king"}
+	for z in mini(layers.size(), 8):
+		var rows := layers[z].split("/")
+		for y in mini(rows.size(), 8):
+			var x := 0
+			for ch in rows[y]:
+				if ch.is_valid_int():
+					x += int(ch)
+				else:
+					var t: String = map.get(ch.to_lower(), "")
+					if t != "" and x < 8:
+						var color := WHITE if ch == ch.to_upper() else BLACK
+						board[z][y][x] = {"type": t, "color": color, "moved": true}
+						x += 1
+	if parts.size() > 1:
+		side_to_move = WHITE if parts[1] == "w" else BLACK
+	if parts.size() > 2:
+		halfmove_clock = int(parts[2])
+	if parts.size() > 3:
+		fullmove_number = int(parts[3])
+	history = []
+	last_result = RESULT_PLAYING
+
+
 func get_all_pieces() -> Array:
 	var out: Array = []
 	for z in 8:
