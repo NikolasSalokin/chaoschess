@@ -15,3 +15,8 @@ var my_color := "white"
 ## Сложность бота в режиме «Игра с ботом»: "easy", "medium" или "hard".
 ## Автолоад, чтобы выбор переживал смену сцены и рестарт.
 var bot_difficulty := "hard"
+
+
+## Сцена партии для выбранного варианта: 3D-шахматы или обычные.
+func main_scene_path() -> String:
+	return "res://scenes/main_3d.tscn" if variant == "3d" else "res://scenes/main.tscn"

@@ -104,7 +104,7 @@ func _on_bot_pressed() -> void:
 
 func _on_local_pressed() -> void:
 	GameState.mode = "local"
-	get_tree().change_scene_to_file("res://scenes/main.tscn")
+	get_tree().change_scene_to_file(GameState.main_scene_path())
 
 
 func _on_online_pressed() -> void:
@@ -275,4 +275,4 @@ func _start_online(color: String) -> void:
 	GameState.mode = "online"
 	GameState.my_color = color
 	_lobby.visible = false
-	get_tree().change_scene_to_file("res://scenes/main.tscn")
+	get_tree().change_scene_to_file(GameState.main_scene_path())

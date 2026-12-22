@@ -1,0 +1,78 @@
+[gd_scene load_steps=8 format=3]
+
+[ext_resource type="Script" path="res://scenes/main_3d.gd" id="1"]
+
+[sub_resource type="ProceduralSkyMaterial" id="sky_mat"]
+sky_top_color = Color(0.045, 0.06, 0.11, 1)
+sky_horizon_color = Color(0.16, 0.19, 0.3, 1)
+ground_bottom_color = Color(0.02, 0.02, 0.035, 1)
+ground_horizon_color = Color(0.16, 0.19, 0.3, 1)
+
+[sub_resource type="Sky" id="sky_res"]
+sky_material = SubResource("sky_mat")
+
+[sub_resource type="Environment" id="env"]
+background_mode = 2
+sky = SubResource("sky_res")
+ambient_light_source = 3
+ambient_light_energy = 0.35
+tonemap_mode = 2
+fog_enabled = true
+fog_light_color = Color(0.16, 0.19, 0.3, 1)
+fog_density = 0.04
+fog_aerial_perspective = 0.4
+
+[sub_resource type="CameraAttributesPractical" id="cam_attr"]
+
+[sub_resource type="PlaneMesh" id="plane_mesh"]
+size = Vector2(6, 6)
+
+[sub_resource type="StandardMaterial3D" id="table_mat"]
+albedo_color = Color(0.13, 0.09, 0.07, 1)
+roughness = 0.85
+metallic = 0.0
+
+[node name="Main3D" type="Node3D"]
+script = ExtResource("1")
+
+[node name="MenuLayer" type="CanvasLayer" parent="."]
+layer = 10
+
+[node name="MenuButton" type="Button" parent="MenuLayer"]
+anchors_preset = 2
+anchor_left = 0.0
+anchor_top = 0.0
+anchor_right = 0.0
+anchor_bottom = 0.0
+offset_left = 16.0
+offset_top = 16.0
+offset_right = 112.0
+offset_bottom = 56.0
+theme_override_font_sizes/font_size = 18
+text = "Меню"
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("env")
+
+[node name="Camera3D" type="Camera3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 0.882948, 0.469472, 0, -0.469472, 0.882948, 0, 0.815, 1.015)
+fov = 42.0
+attributes = SubResource("cam_attr")
+
+[node name="OverheadLight" type="DirectionalLight3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 0, 1, 0, -1, 0, 0, 2, 0)
+light_color = Color(0.95, 0.93, 0.9, 1)
+light_energy = 0.55
+shadow_enabled = true
+shadow_bias = 0.08
+
+[node name="FillLight" type="DirectionalLight3D" parent="."]
+transform = Transform3D(0.707107, -0.5, 0.5, 0, 0.707107, 0.707107, -0.707107, -0.5, 0.5, 0, 1, 0)
+light_color = Color(0.72, 0.80, 1, 1)
+light_energy = 0.28
+shadow_enabled = false
+
+[node name="Table" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.004, 0)
+mesh = SubResource("plane_mesh")
+material_override = SubResource("table_mat")

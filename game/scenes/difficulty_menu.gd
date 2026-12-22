@@ -67,7 +67,7 @@ func _connect_buttons() -> void:
 
 func _on_difficulty_pressed(difficulty: String) -> void:
 	GameState.bot_difficulty = difficulty
-	get_tree().change_scene_to_file("res://scenes/main.tscn")
+	get_tree().change_scene_to_file(GameState.main_scene_path())
 
 
 func _on_back_pressed() -> void:
