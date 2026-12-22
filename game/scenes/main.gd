@@ -9,13 +9,22 @@ const BLACK_DIR := "res://assets/models/black/"
 const CELL := 0.04
 const PIECE_Y := 0.0132
 const OUTLINE_SHADER := "res://shaders/piece_outline.gdshader"
+# Толщина обводки по типу фигуры: разные силуэты читаются сверху по-разному.
+const OUTLINE_WIDTHS := {
+	"pawn": 0.0028,
+	"bishop": 0.0028,
+	"knight": 0.0028,
+	"rook": 0.0028,
+	"queen": 0.0028,
+	"king": 0.0028,
+}
 const MOVE_TIME := 0.25
 const BOT_MOVE_TIME := 0.7  # ход бота анимируем медленнее, чтобы был сопоставим с ходом игрока
 const MARKER_Y := 0.0136
 const PROMOTION_NAMES := {"queen": "Ферзь", "rook": "Ладья", "bishop": "Слон", "knight": "Конь"}
 
 var _board: Node3D
-var _outline_mat: ShaderMaterial
+var _outline_mats: Dictionary = {}
 var _pause_layer: CanvasLayer
 
 var _bot: RefCounted
@@ -23,7 +32,7 @@ var _bot_color := -1
 
 const CANDLE_X := 0.26
 var _candle_lights: Array[OmniLight3D] = []
-var _candle_flames: Array[MeshInstance3D] = []
+var _candle_flames: Array[Node3D] = []
 var _flicker_t := 0.0
 
 var _logic: Logic
@@ -190,49 +199,118 @@ func _place_armies() -> void:
 ## разворота камеры — со стороны обоих игроков освещение одинаковое.
 func _place_candles() -> void:
 	var wax := StandardMaterial3D.new()
-	wax.albedo_color = Color(0.92, 0.87, 0.78)
-	wax.roughness = 0.65
+	wax.albedo_color = Color(0.93, 0.88, 0.78)
+	wax.roughness = 0.55
 	var holder_mat := StandardMaterial3D.new()
-	holder_mat.albedo_color = Color(0.25, 0.18, 0.12)
-	holder_mat.metallic = 0.6
-	holder_mat.roughness = 0.5
+	holder_mat.albedo_color = Color(0.55, 0.40, 0.20)
+	holder_mat.metallic = 0.85
+	holder_mat.roughness = 0.35
+	var wick_mat := StandardMaterial3D.new()
+	wick_mat.albedo_color = Color(0.08, 0.05, 0.03)
+	wick_mat.roughness = 0.9
 	var flame_mat := StandardMaterial3D.new()
-	flame_mat.albedo_color = Color(0.1, 0.05, 0.02)
+	flame_mat.albedo_color = Color(1.0, 0.55, 0.15)
 	flame_mat.emission_enabled = true
-	flame_mat.emission = Color(1.0, 0.65, 0.25)
-	flame_mat.emission_energy_multiplier = 4.0
+	flame_mat.emission = Color(1.0, 0.55, 0.15)
+	flame_mat.emission_energy_multiplier = 3.0
+	flame_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	flame_mat.alpha = 0.75
+	var core_mat := StandardMaterial3D.new()
+	core_mat.albedo_color = Color(1.0, 0.85, 0.45)
+	core_mat.emission_enabled = true
+	core_mat.emission = Color(1.0, 0.85, 0.45)
+	core_mat.emission_energy_multiplier = 6.0
 	for x in [-CANDLE_X, CANDLE_X]:
 		var root := Node3D.new()
 		root.position = Vector3(x, 0.0, 0.0)
 		add_child(root)
-		var holder := MeshInstance3D.new()
-		var hm := CylinderMesh.new()
-		hm.top_radius = 0.024
-		hm.bottom_radius = 0.030
-		hm.height = 0.014
-		holder.mesh = hm
-		holder.material_override = holder_mat
-		holder.position = Vector3(0, 0.007, 0)
-		root.add_child(holder)
+		# Подсвечник: основание, ножка, чаша.
+		var base := MeshInstance3D.new()
+		var bm := CylinderMesh.new()
+		bm.top_radius = 0.030
+		bm.bottom_radius = 0.034
+		bm.height = 0.010
+		base.mesh = bm
+		base.material_override = holder_mat
+		base.position = Vector3(0, 0.005, 0)
+		root.add_child(base)
+		var stem := MeshInstance3D.new()
+		var stm := CylinderMesh.new()
+		stm.top_radius = 0.006
+		stm.bottom_radius = 0.006
+		stm.height = 0.045
+		stem.mesh = stm
+		stem.material_override = holder_mat
+		stem.position = Vector3(0, 0.0325, 0)
+		root.add_child(stem)
+		var tray := MeshInstance3D.new()
+		var tm := CylinderMesh.new()
+		tm.top_radius = 0.020
+		tm.bottom_radius = 0.010
+		tm.height = 0.008
+		tray.mesh = tm
+		tray.material_override = holder_mat
+		tray.position = Vector3(0, 0.059, 0)
+		root.add_child(tray)
+		# Свеча: сужающийся корпус, расплавленный верх, потёки воска.
 		var stick := MeshInstance3D.new()
 		var sm := CylinderMesh.new()
-		sm.top_radius = 0.008
-		sm.bottom_radius = 0.011
-		sm.height = 0.10
+		sm.top_radius = 0.015
+		sm.bottom_radius = 0.019
+		sm.height = 0.095
 		stick.mesh = sm
 		stick.material_override = wax
-		stick.position = Vector3(0, 0.064, 0)
+		stick.position = Vector3(0, 0.1105, 0)
 		root.add_child(stick)
-		var flame := MeshInstance3D.new()
-		var fm := SphereMesh.new()
-		fm.radius = 0.006
-		fm.height = 0.014
-		flame.mesh = fm
-		flame.material_override = flame_mat
-		flame.position = Vector3(0, 0.118, 0)
+		var melt := MeshInstance3D.new()
+		var mm := SphereMesh.new()
+		mm.radius = 0.0155
+		mm.height = 0.011
+		melt.mesh = mm
+		melt.material_override = wax
+		melt.position = Vector3(0, 0.157, 0)
+		root.add_child(melt)
+		for i in 3:
+			var drip := MeshInstance3D.new()
+			var dm := SphereMesh.new()
+			dm.radius = 0.0035
+			dm.height = 0.006
+			drip.mesh = dm
+			drip.material_override = wax
+			var ang: float = float(i) * 2.1 + x
+			drip.position = Vector3(cos(ang) * 0.017, 0.10 + float(i) * 0.018, sin(ang) * 0.017)
+			drip.scale = Vector3(1.0, 1.8, 1.0)
+			root.add_child(drip)
+		# Фитиль и пламя: внешнее свечение плюс яркое ядро.
+		var wick := MeshInstance3D.new()
+		var wm := CylinderMesh.new()
+		wm.top_radius = 0.0012
+		wm.bottom_radius = 0.0012
+		wm.height = 0.010
+		wick.mesh = wm
+		wick.material_override = wick_mat
+		wick.position = Vector3(0, 0.163, 0)
+		root.add_child(wick)
+		var flame := Node3D.new()
+		flame.position = Vector3(0, 0.166, 0)
 		root.add_child(flame)
+		var glow := MeshInstance3D.new()
+		var gm := SphereMesh.new()
+		gm.radius = 0.006
+		gm.height = 0.016
+		glow.mesh = gm
+		glow.material_override = flame_mat
+		flame.add_child(glow)
+		var core := MeshInstance3D.new()
+		var cm := SphereMesh.new()
+		cm.radius = 0.0032
+		cm.height = 0.009
+		core.mesh = cm
+		core.material_override = core_mat
+		core.position = Vector3(0, -0.001, 0)
+		flame.add_child(core)
 		var light := OmniLight3D.new()
-		light.position = Vector3(0, 0.128, 0)
+		light.position = Vector3(0, 0.172, 0)
 		light.light_color = Color(1.0, 0.72, 0.42)
 		light.light_energy = 0.8
 		light.omni_range = 1.3
@@ -267,7 +345,7 @@ func _spawn_piece(piece_type: String, color: int, sq: Vector2i) -> Node3D:
 	var piece: Node3D = load(dir + piece_type + suffix).instantiate()
 	piece.position = _square_to_world(sq)
 	_mattify(piece)
-	_add_outline(piece)
+	_add_outline(piece, piece_type)
 	add_child(piece)
 	_piece_nodes[sq] = piece
 	return piece
@@ -278,13 +356,13 @@ func _square_to_world(sq: Vector2i) -> Vector3:
 
 # Обводка: дубликат меша с шейдером, который раздувает его по нормалям
 # и рисует тёмным (inverted hull). Даёт контур каждой фигуре.
-func _add_outline(node: Node) -> void:
+func _add_outline(node: Node, piece_type: String) -> void:
 	var meshes: Array[MeshInstance3D] = []
 	_collect_meshes(node, meshes)
 	for mi in meshes:
 		var outline := MeshInstance3D.new()
 		outline.mesh = mi.mesh
-		outline.material_override = _get_outline_material()
+		outline.material_override = _get_outline_material(piece_type)
 		mi.add_child(outline)
 
 func _collect_meshes(node: Node, out: Array[MeshInstance3D]) -> void:
@@ -293,11 +371,13 @@ func _collect_meshes(node: Node, out: Array[MeshInstance3D]) -> void:
 			out.append(child)
 		_collect_meshes(child, out)
 
-func _get_outline_material() -> ShaderMaterial:
-	if _outline_mat == null:
-		_outline_mat = ShaderMaterial.new()
-		_outline_mat.shader = load(OUTLINE_SHADER)
-	return _outline_mat
+func _get_outline_material(piece_type: String) -> ShaderMaterial:
+	if not _outline_mats.has(piece_type):
+		var mat := ShaderMaterial.new()
+		mat.shader = load(OUTLINE_SHADER)
+		mat.set_shader_parameter("outline_width", OUTLINE_WIDTHS.get(piece_type, 0.0038))
+		_outline_mats[piece_type] = mat
+	return _outline_mats[piece_type]
 
 # Затемняет светлые клетки доски, чтобы белые фигуры не сливались.
 func _darken_board() -> void:
