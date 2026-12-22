@@ -216,7 +216,9 @@ func _place_layers() -> void:
 	base_mat.albedo_color = Color(0.09, 0.07, 0.06)
 	base_mat.roughness = 0.85
 	base.material_override = base_mat
-	base.position = Vector3(0.0, 0.0, 0.0)
+	# Немного утоплено: верх на 0.0034, а не на 0.004 — иначе верх основания
+	# совпадает с плоскостью слоя 0 (y=PLATE_T) и они сливаются (z-fighting).
+	base.position = Vector3(0.0, -0.0006, 0.0)
 	add_child(base)
 	var shader := load(LAYER_SHADER)
 	for z in 8:

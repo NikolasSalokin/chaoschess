@@ -18,6 +18,7 @@ func _init() -> void:
 	_test_queen()
 	_test_king()
 	_test_check_and_checkmate()
+	_test_stalemate()
 	_test_promotion()
 	_test_make_and_undo()
 
@@ -231,6 +232,25 @@ func _test_check_and_checkmate() -> void:
 	_check(king_moves.is_empty(), "у чёрного короля нет легальных ходов (получено %d)" % king_moves.size())
 	_check(logic.get_result() == Logic3D.RESULT_CHECKMATE, "позиция — мат")
 	_check(not logic.has_any_legal_move(), "у чёрных нет ни одного легального хода")
+
+
+func _test_stalemate() -> void:
+	# Пат: чёрный король (7,7,7) не в шахе, но все 7 соседних клеток под боем.
+	var logic = Logic3D.new()
+	logic.clear_board()
+	logic.place_piece(Vector3i(0, 0, 0), "king", Logic3D.WHITE)
+	logic.place_piece(Vector3i(6, 7, 0), "rook", Logic3D.WHITE)
+	logic.place_piece(Vector3i(0, 6, 7), "rook", Logic3D.WHITE)
+	logic.place_piece(Vector3i(0, 7, 6), "rook", Logic3D.WHITE)
+	logic.place_piece(Vector3i(7, 6, 0), "rook", Logic3D.WHITE)
+	logic.place_piece(Vector3i(4, 5, 7), "knight", Logic3D.WHITE)
+	logic.place_piece(Vector3i(4, 5, 6), "knight", Logic3D.WHITE)
+	logic.place_piece(Vector3i(7, 7, 7), "king", Logic3D.BLACK)
+	logic.side_to_move = Logic3D.BLACK
+	_check(not logic.is_in_check(Logic3D.BLACK), "чёрный король не в шахе")
+	_check(logic.get_legal_moves(Vector3i(7, 7, 7)).is_empty(), "у чёрного короля нет легальных ходов")
+	_check(not logic.has_any_legal_move(), "у чёрных нет ни одного легального хода")
+	_check(logic.get_result() == Logic3D.RESULT_STALEMATE, "позиция — пат")
 
 
 func _test_promotion() -> void:
