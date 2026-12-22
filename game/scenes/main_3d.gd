@@ -3,6 +3,7 @@ extends Node3D
 ## орбитальная камера, выбор клетки лучом.
 
 const Logic := preload("res://scripts/chess_logic_3d.gd")
+const Bot := preload("res://scripts/chess_bot_3d.gd")
 
 const WHITE_DIR := "res://assets/models/white/"
 const BLACK_DIR := "res://assets/models/black/"
@@ -18,6 +19,7 @@ const OUTLINE_WIDTHS := {
 	"king": 0.0028,
 }
 const MOVE_TIME := 0.25
+const BOT_MOVE_TIME := 0.7  # ход бота анимируем медленнее, чтобы был сопоставим с ходом игрока
 const PROMOTION_NAMES := {"queen": "Ферзь", "rook": "Ладья", "bishop": "Слон", "knight": "Конь"}
 
 const LAYER_H := 0.05       # расстояние между слоями = высоте фигуры (50 мм)
@@ -39,6 +41,9 @@ const CAM_DEFAULT_PITCH := 0.49
 var _logic: Logic
 var _outline_mats: Dictionary = {}
 var _pause_layer: CanvasLayer
+
+var _bot: RefCounted
+var _bot_color := -1
 
 var _piece_nodes: Dictionary = {}      # Vector3i(x, y, z) -> Node3D
 var _selected := Vector3i(-1, -1, -1)
@@ -85,9 +90,13 @@ func _ready() -> void:
 	_build_hud()
 	_update_camera()
 	$MenuLayer/MenuButton.pressed.connect(_on_menu_pressed)
-	_update_status()
-	if GameState.mode == "bot" or GameState.mode == "online":
+	if GameState.mode == "bot":
+		_bot = Bot.new(GameState.bot_difficulty)
+		_bot_color = Logic.BLACK
+	elif GameState.mode == "online":
 		_build_unsupported_overlay()
+	_update_status()
+	_maybe_bot_turn()
 
 
 func _on_menu_pressed() -> void:
@@ -874,6 +883,7 @@ func _do_move(move: Dictionary, dur: float = MOVE_TIME) -> void:
 	_busy = false
 	_check_game_end()
 	_update_status()
+	_maybe_bot_turn()
 
 
 func _show_last_move(from: Vector3i, to: Vector3i) -> void:
@@ -893,6 +903,32 @@ func _update_status() -> void:
 	if _game_over:
 		text = "Партия окончена"
 	_turn_label.text = text
+
+
+# ---------------------------------------------------------------- бот
+
+func _maybe_bot_turn() -> void:
+	if _bot == null or _game_over or _busy:
+		return
+	if _logic.side_to_move != _bot_color:
+		return
+	_bot_move()
+
+
+func _bot_move() -> void:
+	_busy = true
+	_turn_label.text = "Бот думает…"
+	await get_tree().process_frame
+	if not is_inside_tree():
+		return
+	var move: Dictionary = _bot.choose_move(_logic)
+	_busy = false
+	if _game_over:
+		return
+	if move.is_empty():
+		_update_status()
+		return
+	_do_move(move, BOT_MOVE_TIME)
 
 
 # ---------------------------------------------------------------- конец партии
@@ -1023,7 +1059,7 @@ func _build_unsupported_overlay() -> void:
 	title.add_theme_font_size_override("font_size", 28)
 	vbox.add_child(title)
 	var sub := Label.new()
-	sub.text = "Бот и онлайн в 3D пока недоступны —\nдоступна локальная игра на двоих."
+	sub.text = "Онлайн в 3D пока недоступен —\nдоступна локальная игра на двоих."
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	sub.add_theme_font_size_override("font_size", 16)
 	vbox.add_child(sub)
