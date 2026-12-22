@@ -5,7 +5,7 @@
   "main": "relay.js",
   "scripts": {
     "start": "node relay.js",
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "node test_relay.js"
   },
   "keywords": [],
   "type": "commonjs",

@@ -82,6 +82,10 @@ func _ready() -> void:
 		Net.relay_disconnected.connect(_on_peer_left)
 		Net.sync_request_received.connect(_on_sync_request)
 		Net.sync_received.connect(_on_sync_received)
+		Net.peer_disconnected.connect(_on_peer_disconnected)
+		Net.peer_rejoined.connect(_on_peer_rejoined)
+		Net.reconnecting.connect(_on_reconnecting)
+		Net.rejoined.connect(_on_rejoined)
 	_update_status()
 	_maybe_bot_turn()
 
@@ -733,6 +737,32 @@ func _on_peer_left() -> void:
 	_game_over = true
 	_deselect()
 	_build_disconnect_overlay()
+
+
+## Соперник оборвался, но может вернуться в течение 60 с (relay держит комнату).
+func _on_peer_disconnected() -> void:
+	if _game_over or _turn_label == null:
+		return
+	_turn_label.text = "Соперник переподключется…"
+
+
+func _on_peer_rejoined() -> void:
+	if _game_over:
+		return
+	_update_status()
+	Net.request_sync()
+
+
+func _on_reconnecting() -> void:
+	if _game_over or _turn_label == null:
+		return
+	_turn_label.text = "Переподключение…"
+
+
+func _on_rejoined(_color: String) -> void:
+	if _game_over:
+		return
+	_update_status()
 
 
 func _build_disconnect_overlay() -> void:
