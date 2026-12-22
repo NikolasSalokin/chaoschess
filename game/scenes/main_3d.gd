@@ -68,6 +68,7 @@ var _yaw := 0.0
 var _pitch := CAM_DEFAULT_PITCH
 var _cam_dist := CAM_DEFAULT_DIST
 var _orbiting := false
+var _cam_tween: Tween
 
 # Свечи по бокам доски (как в 2D-сцене).
 var _candle_lights: Array[OmniLight3D] = []
@@ -640,6 +641,32 @@ func _update_camera() -> void:
 	cam.look_at(CAM_TARGET, Vector3.UP)
 
 
+## Локальная игра: после каждого хода камера плавно поворачивается к доске
+## стороной того, кто сейчас ходит (после хода белых — стороной чёрных).
+func _auto_rotate_camera() -> void:
+	if GameState.mode == "online":
+		return
+	var target := PI if _logic.side_to_move == Logic.BLACK else 0.0
+	var diff := wrapf(target - _yaw, -PI, PI)
+	if absf(diff) < 0.001:
+		return
+	if _cam_tween != null and _cam_tween.is_valid():
+		_cam_tween.kill()
+	_cam_tween = create_tween()
+	_cam_tween.tween_method(_apply_camera_yaw, _yaw, _yaw + diff, 0.6) \
+		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+
+
+func _apply_camera_yaw(y: float) -> void:
+	_yaw = y
+	_update_camera()
+
+
+func _stop_camera_tween() -> void:
+	if _cam_tween != null and _cam_tween.is_valid():
+		_cam_tween.kill()
+
+
 ## Рабочий слой: выбираются фигуры только на нём, плита подсвечивается.
 ## -1 — все слои (по умолчанию).
 func _set_active_layer(z: int) -> void:
@@ -679,10 +706,12 @@ func _unhandled_input(event: InputEvent) -> void:
 			_orbiting = mb.pressed
 			return
 		if mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_UP:
+			_stop_camera_tween()
 			_cam_dist = clampf(_cam_dist * 0.9, CAM_MIN_DIST, CAM_MAX_DIST)
 			_update_camera()
 			return
 		if mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			_stop_camera_tween()
 			_cam_dist = clampf(_cam_dist * 1.1, CAM_MIN_DIST, CAM_MAX_DIST)
 			_update_camera()
 			return
@@ -700,6 +729,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventMouseMotion:
 		if _orbiting:
 			var mm := event as InputEventMouseMotion
+			_stop_camera_tween()
 			_yaw -= mm.relative.x * 0.008
 			_pitch = clampf(_pitch + mm.relative.y * 0.008, CAM_MIN_PITCH, CAM_MAX_PITCH)
 			_update_camera()
@@ -714,15 +744,19 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_0:
 				_set_active_layer(-1)
 			KEY_LEFT:
+				_stop_camera_tween()
 				_yaw += 0.1
 				_update_camera()
 			KEY_RIGHT:
+				_stop_camera_tween()
 				_yaw -= 0.1
 				_update_camera()
 			KEY_UP:
+				_stop_camera_tween()
 				_pitch = clampf(_pitch + 0.06, CAM_MIN_PITCH, CAM_MAX_PITCH)
 				_update_camera()
 			KEY_DOWN:
+				_stop_camera_tween()
 				_pitch = clampf(_pitch - 0.06, CAM_MIN_PITCH, CAM_MAX_PITCH)
 				_update_camera()
 
@@ -917,6 +951,7 @@ func _do_move(move: Dictionary, dur: float = MOVE_TIME, send: bool = true) -> vo
 	_busy = false
 	_check_game_end()
 	_update_status()
+	_auto_rotate_camera()
 	_maybe_bot_turn()
 
 
