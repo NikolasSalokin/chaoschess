@@ -20,19 +20,19 @@ const OUTLINE_WIDTHS := {
 const MOVE_TIME := 0.25
 const PROMOTION_NAMES := {"queen": "Ферзь", "rook": "Ладья", "bishop": "Слон", "knight": "Конь"}
 
-const LAYER_H := 0.085      # расстояние между слоями по высоте
+const LAYER_H := 0.05       # расстояние между слоями = высоте фигуры (50 мм)
 const PLATE_T := 0.004      # высота плоскости нижнего слоя
 const BOARD_HALF := CELL * 4.0
 const PIECE_HEIGHT := 0.052
 const MARKER_LIFT := 0.0004
 
 # Орбитальная камера.
-const CAM_TARGET := Vector3(0.0, 0.30, 0.0)
-const CAM_MIN_DIST := 0.55
+const CAM_TARGET := Vector3(0.0, 0.18, 0.0)
+const CAM_MIN_DIST := 0.45
 const CAM_MAX_DIST := 2.2
 const CAM_MIN_PITCH := 0.05
 const CAM_MAX_PITCH := 1.45
-const CAM_DEFAULT_DIST := 1.15
+const CAM_DEFAULT_DIST := 0.85
 const CAM_DEFAULT_PITCH := 0.49
 
 var _logic: Logic
