@@ -21,6 +21,8 @@ func _init() -> void:
 	await process_frame
 	_check(_main._bot != null, "бот создан")
 	_check(_main._bot_color == Logic.BLACK, "бот играет за чёрных")
+	if gs != null:
+		_check(_main._bot.get_difficulty_name() == gs.bot_difficulty, "сложность бота взята из GameState")
 	await _test_human_move_and_bot_reply()
 	if _fail == 0:
 		print("OK: все %d проверок режима бота прошли" % _checks)

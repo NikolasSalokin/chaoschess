@@ -99,7 +99,7 @@ func _flat(color: Color) -> StyleBoxFlat:
 
 func _on_bot_pressed() -> void:
 	GameState.mode = "bot"
-	get_tree().change_scene_to_file("res://scenes/main.tscn")
+	get_tree().change_scene_to_file("res://scenes/difficulty_menu.tscn")
 
 
 func _on_local_pressed() -> void:

@@ -63,7 +63,7 @@ func _ready() -> void:
 	_apply_camera(_logic.side_to_move, false)
 	$MenuLayer/MenuButton.pressed.connect(_on_menu_pressed)
 	if GameState.mode == "bot":
-		_bot = Bot.new()
+		_bot = Bot.new(GameState.bot_difficulty)
 		_bot_color = Logic.BLACK
 	elif GameState.mode == "online":
 		_my_color = Logic.WHITE if GameState.my_color == "white" else Logic.BLACK
