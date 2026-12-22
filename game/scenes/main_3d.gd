@@ -25,6 +25,7 @@ const PLATE_T := 0.004      # высота плоскости нижнего с�
 const BOARD_HALF := CELL * 4.0
 const PIECE_HEIGHT := 0.052
 const MARKER_LIFT := 0.0004
+const CANDLE_X := 0.26
 
 # Орбитальная камера.
 const CAM_TARGET := Vector3(0.0, 0.18, 0.0)
@@ -53,6 +54,7 @@ var _mat_capture: StandardMaterial3D
 var _mat_selected: StandardMaterial3D
 var _mat_check: StandardMaterial3D
 var _mat_last: StandardMaterial3D
+var _mat_hover: StandardMaterial3D
 var _turn_label: Label
 var _promotion_layer: CanvasLayer
 
@@ -61,11 +63,24 @@ var _pitch := CAM_DEFAULT_PITCH
 var _cam_dist := CAM_DEFAULT_DIST
 var _orbiting := false
 
+# Свечи по бокам доски (как в 2D-сцене).
+var _candle_lights: Array[OmniLight3D] = []
+var _candle_flames: Array[Node3D] = []
+var _flicker_t := 0.0
+
+# Управление: подсветка клетки под курсором и выбранный рабочий слой.
+var _hover_sq := Vector3i(-1, -1, -1)
+var _hover_marker: MeshInstance3D
+var _active_layer := -1             # -1 = все слои
+var _layer_mats: Array[ShaderMaterial] = []
+var _hint_label: Label
+
 
 func _ready() -> void:
 	_logic = Logic.new()
 	_place_layers()
 	_place_armies()
+	_place_candles()
 	_init_markers()
 	_build_hud()
 	_update_camera()
@@ -203,6 +218,7 @@ func _place_layers() -> void:
 		var mat := ShaderMaterial.new()
 		mat.shader = shader
 		mat.set_shader_parameter("parity_offset", float(z % 2))
+		_layer_mats.append(mat)
 		mi.material_override = mat
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		mi.position = Vector3(0.0, _layer_top_y(z), 0.0)
@@ -211,6 +227,136 @@ func _place_layers() -> void:
 
 func _layer_top_y(z: int) -> float:
 	return float(z) * LAYER_H + PLATE_T
+
+
+## Свечи по бокам доски — та же модель, что в обычной 2D-сцене:
+## тёплый антуражный свет с мерцанием.
+func _place_candles() -> void:
+	var wax := StandardMaterial3D.new()
+	wax.albedo_color = Color(0.93, 0.88, 0.78)
+	wax.roughness = 0.55
+	var holder_mat := StandardMaterial3D.new()
+	holder_mat.albedo_color = Color(0.55, 0.40, 0.20)
+	holder_mat.metallic = 0.85
+	holder_mat.roughness = 0.35
+	var wick_mat := StandardMaterial3D.new()
+	wick_mat.albedo_color = Color(0.08, 0.05, 0.03)
+	wick_mat.roughness = 0.9
+	var flame_mat := StandardMaterial3D.new()
+	flame_mat.albedo_color = Color(1.0, 0.55, 0.15)
+	flame_mat.emission_enabled = true
+	flame_mat.emission = Color(1.0, 0.55, 0.15)
+	flame_mat.emission_energy_multiplier = 3.0
+	flame_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	flame_mat.alpha = 0.75
+	var core_mat := StandardMaterial3D.new()
+	core_mat.albedo_color = Color(1.0, 0.85, 0.45)
+	core_mat.emission_enabled = true
+	core_mat.emission = Color(1.0, 0.85, 0.45)
+	core_mat.emission_energy_multiplier = 6.0
+	for x in [-CANDLE_X, CANDLE_X]:
+		var root := Node3D.new()
+		root.position = Vector3(x, 0.0, 0.0)
+		add_child(root)
+		var base := MeshInstance3D.new()
+		var bm := CylinderMesh.new()
+		bm.top_radius = 0.030
+		bm.bottom_radius = 0.034
+		bm.height = 0.010
+		base.mesh = bm
+		base.material_override = holder_mat
+		base.position = Vector3(0, 0.005, 0)
+		root.add_child(base)
+		var stem := MeshInstance3D.new()
+		var stm := CylinderMesh.new()
+		stm.top_radius = 0.006
+		stm.bottom_radius = 0.006
+		stm.height = 0.045
+		stem.mesh = stm
+		stem.material_override = holder_mat
+		stem.position = Vector3(0, 0.0325, 0)
+		root.add_child(stem)
+		var tray := MeshInstance3D.new()
+		var tm := CylinderMesh.new()
+		tm.top_radius = 0.020
+		tm.bottom_radius = 0.010
+		tm.height = 0.008
+		tray.mesh = tm
+		tray.material_override = holder_mat
+		tray.position = Vector3(0, 0.059, 0)
+		root.add_child(tray)
+		var stick := MeshInstance3D.new()
+		var sm := CylinderMesh.new()
+		sm.top_radius = 0.015
+		sm.bottom_radius = 0.019
+		sm.height = 0.095
+		stick.mesh = sm
+		stick.material_override = wax
+		stick.position = Vector3(0, 0.1105, 0)
+		root.add_child(stick)
+		var melt := MeshInstance3D.new()
+		var mm := SphereMesh.new()
+		mm.radius = 0.0155
+		mm.height = 0.011
+		melt.mesh = mm
+		melt.material_override = wax
+		melt.position = Vector3(0, 0.157, 0)
+		root.add_child(melt)
+		for i in 3:
+			var drip := MeshInstance3D.new()
+			var dm := SphereMesh.new()
+			dm.radius = 0.0035
+			dm.height = 0.006
+			drip.mesh = dm
+			drip.material_override = wax
+			var ang: float = float(i) * 2.1 + x
+			drip.position = Vector3(cos(ang) * 0.017, 0.10 + float(i) * 0.018, sin(ang) * 0.017)
+			drip.scale = Vector3(1.0, 1.8, 1.0)
+			root.add_child(drip)
+		var wick := MeshInstance3D.new()
+		var wm := CylinderMesh.new()
+		wm.top_radius = 0.0012
+		wm.bottom_radius = 0.0012
+		wm.height = 0.010
+		wick.mesh = wm
+		wick.material_override = wick_mat
+		wick.position = Vector3(0, 0.163, 0)
+		root.add_child(wick)
+		var flame := Node3D.new()
+		flame.position = Vector3(0, 0.166, 0)
+		root.add_child(flame)
+		var glow := MeshInstance3D.new()
+		var gm := SphereMesh.new()
+		gm.radius = 0.006
+		gm.height = 0.016
+		glow.mesh = gm
+		glow.material_override = flame_mat
+		flame.add_child(glow)
+		var core := MeshInstance3D.new()
+		var cm := SphereMesh.new()
+		cm.radius = 0.0032
+		cm.height = 0.009
+		core.mesh = cm
+		core.material_override = core_mat
+		core.position = Vector3(0, -0.001, 0)
+		flame.add_child(core)
+		var light := OmniLight3D.new()
+		light.position = Vector3(0, 0.172, 0)
+		light.light_color = Color(1.0, 0.72, 0.42)
+		light.light_energy = 0.8
+		light.omni_range = 1.3
+		root.add_child(light)
+		_candle_lights.append(light)
+		_candle_flames.append(flame)
+
+
+func _process(delta: float) -> void:
+	_flicker_t += delta
+	for i in _candle_lights.size():
+		var w := sin(_flicker_t * 8.0 + i * 2.7) * 0.6 + sin(_flicker_t * 19.0 + i * 1.1) * 0.4
+		_candle_lights[i].light_energy = 0.8 + 0.18 * w
+		_candle_flames[i].scale = Vector3.ONE * (1.0 + 0.18 * w)
+	_update_hover()
 
 
 func _place_armies() -> void:
@@ -224,10 +370,35 @@ func _spawn_piece(piece_type: String, color: int, sq: Vector3i) -> Node3D:
 	var piece: Node3D = load(dir + piece_type + suffix).instantiate()
 	piece.position = _square_to_world(sq)
 	_mattify(piece)
-	_add_outline(piece, piece_type)
 	add_child(piece)
+	_add_pick_collision(piece, sq.z)
+	_add_outline(piece, piece_type)
 	_piece_nodes[sq] = piece
 	return piece
+
+
+## Точный выбор фигуры лучом: trimesh-коллизия по настоящим мешам
+## (AABB-колонки цепляли соседние фигуры). Слой коллизии = номер слоя доски.
+func _add_pick_collision(piece: Node3D, z: int) -> void:
+	var meshes: Array[MeshInstance3D] = []
+	_collect_meshes(piece, meshes)
+	var body := StaticBody3D.new()
+	body.name = "PickBody"
+	body.collision_layer = 1 << z
+	body.collision_mask = 0
+	body.set_meta("piece", piece)
+	piece.add_child(body)
+	var inv := piece.global_transform.affine_inverse()
+	for mi in meshes:
+		if mi.mesh == null:
+			continue
+		var shape := mi.mesh.create_trimesh_shape()
+		if shape == null:
+			continue
+		var cs := CollisionShape3D.new()
+		cs.shape = shape
+		cs.transform = inv * mi.global_transform
+		body.add_child(cs)
 
 
 func _square_to_world(sq: Vector3i) -> Vector3:
@@ -317,19 +488,24 @@ func _build_hud() -> void:
 	_turn_label.offset_right = -16.0
 	_turn_label.offset_top = 16.0
 	_turn_label.offset_bottom = 52.0
-	var hint := Label.new()
-	hint.text = "ПКМ — вращение · колесо — масштаб · стрелки — поворот"
-	hint.add_theme_font_size_override("font_size", 14)
-	hint.add_theme_color_override("font_color", Color(0.75, 0.78, 0.9))
-	hint.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.7))
-	hint.add_theme_constant_override("outline_size", 4)
-	layer.add_child(hint)
-	hint.anchor_top = 1.0
-	hint.anchor_bottom = 1.0
-	hint.offset_left = 16.0
-	hint.offset_right = 620.0
-	hint.offset_top = -38.0
-	hint.offset_bottom = -12.0
+	_hint_label = Label.new()
+	_hint_label.add_theme_font_size_override("font_size", 14)
+	_hint_label.add_theme_color_override("font_color", Color(0.75, 0.78, 0.9))
+	_hint_label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.7))
+	_hint_label.add_theme_constant_override("outline_size", 4)
+	layer.add_child(_hint_label)
+	_hint_label.anchor_top = 1.0
+	_hint_label.anchor_bottom = 1.0
+	_hint_label.offset_left = 16.0
+	_hint_label.offset_right = 720.0
+	_hint_label.offset_top = -38.0
+	_hint_label.offset_bottom = -12.0
+	_update_hint()
+
+
+func _update_hint() -> void:
+	var layer_text := "все слои" if _active_layer < 0 else "слой %d" % (_active_layer + 1)
+	_hint_label.text = "ЛКМ — выбор · ПКМ — вращение · колесо — масштаб · стрелки — поворот · 1–8 — слой (сейчас: %s)" % layer_text
 
 
 func _init_markers() -> void:
@@ -344,6 +520,15 @@ func _init_markers() -> void:
 	_mat_selected = _marker_material(Color(1.0, 0.85, 0.25, 0.45))
 	_mat_check = _marker_material(Color(1.0, 0.15, 0.15, 0.6))
 	_mat_last = _marker_material(Color(0.95, 0.80, 0.30, 0.20))
+	_mat_hover = _marker_material(Color(0.90, 0.95, 1.0, 0.28))
+	_hover_marker = MeshInstance3D.new()
+	var hmesh := BoxMesh.new()
+	hmesh.size = Vector3(CELL * 0.92, 0.0005, CELL * 0.92)
+	_hover_marker.mesh = hmesh
+	_hover_marker.material_override = _mat_hover
+	_hover_marker.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_hover_marker.visible = false
+	add_child(_hover_marker)
 
 
 func _marker_material(color: Color) -> StandardMaterial3D:
@@ -420,6 +605,38 @@ func _update_camera() -> void:
 	cam.look_at(CAM_TARGET, Vector3.UP)
 
 
+## Рабочий слой: выбираются фигуры только на нём, плита подсвечивается.
+## -1 — все слои (по умолчанию).
+func _set_active_layer(z: int) -> void:
+	_active_layer = z
+	for i in _layer_mats.size():
+		_layer_mats[i].set_shader_parameter("alpha", 0.22 if i == z else 0.10)
+	_update_hint()
+	_update_hover()
+
+
+## Клетка под курсором: подсветка до клика, чтобы было видно, что выберется.
+func _update_hover() -> void:
+	if _hover_marker == null:
+		return
+	if _orbiting or _busy or _game_over or _promotion_layer != null \
+			or (_pause_layer != null and _pause_layer.visible):
+		_hover_marker.visible = false
+		_hover_sq = Vector3i(-1, -1, -1)
+		return
+	var sq := _pick_square(get_viewport().get_mouse_position())
+	_hover_sq = sq
+	if sq == Vector3i(-1, -1, -1):
+		_hover_marker.visible = false
+		return
+	_hover_marker.position = Vector3(
+		(float(sq.x) - 3.5) * CELL,
+		_layer_top_y(sq.z) + 0.0002,
+		(float(sq.y) - 3.5) * CELL
+	)
+	_hover_marker.visible = true
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
@@ -456,6 +673,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		if not key.pressed:
 			return
 		match key.keycode:
+			KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8:
+				var z: int = key.keycode - KEY_1
+				_set_active_layer(-1 if z == _active_layer else z)
+			KEY_0:
+				_set_active_layer(-1)
 			KEY_LEFT:
 				_yaw += 0.1
 				_update_camera()
@@ -480,19 +702,21 @@ func _pick_square(mouse_pos: Vector2) -> Vector3i:
 	var dir := cam.project_ray_normal(mouse_pos)
 	var piece_sq := Vector3i(-1, -1, -1)
 	var piece_t := INF
-	for sq in _piece_nodes.keys():
-		var base := _square_to_world(sq)
-		var box := AABB(
-			base - Vector3(CELL * 0.5, 0.002, CELL * 0.5),
-			Vector3(CELL, PIECE_HEIGHT, CELL)
-		)
-		var hit = box.intersects_ray(origin, dir)
-		if hit != null:
-			var hit_v: Vector3 = hit
-			var t := origin.distance_to(hit_v)
-			if t < piece_t:
-				piece_t = t
-				piece_sq = sq
+	var space_state := get_world_3d().direct_space_state
+	if space_state != null:
+		var query := PhysicsRayQueryParameters3D.create(origin, origin + dir * 10.0)
+		query.collision_mask = (1 << _active_layer) if _active_layer >= 0 else 0xFF
+		query.collide_with_areas = false
+		var hit := space_state.intersect_ray(query)
+		if not hit.is_empty():
+			var body: Object = hit["collider"]
+			if body != null and body.has_meta("piece"):
+				var pnode: Node3D = body.get_meta("piece")
+				for sq in _piece_nodes.keys():
+					if _piece_nodes[sq] == pnode:
+						piece_sq = sq
+						piece_t = origin.distance_to(hit["position"])
+						break
 	var target_sq := Vector3i(-1, -1, -1)
 	var target_t := INF
 	if _selected != Vector3i(-1, -1, -1):
@@ -511,12 +735,26 @@ func _pick_square(mouse_pos: Vector2) -> Vector3i:
 					target_t = t
 					target_sq = to
 	if target_sq != Vector3i(-1, -1, -1):
-		if piece_sq == Vector3i(-1, -1, -1) or piece_sq == _selected or piece_sq == target_sq:
+		if piece_sq == Vector3i(-1, -1, -1) or piece_sq == _selected \
+				or piece_sq == target_sq or target_t <= piece_t + 0.01:
 			return target_sq
 	if piece_sq != Vector3i(-1, -1, -1):
 		return piece_sq
 	if absf(dir.y) < 0.0001:
 		return Vector3i(-1, -1, -1)
+	if _active_layer >= 0:
+		var plane_y := _layer_top_y(_active_layer)
+		var t := (plane_y - origin.y) / dir.y
+		if t < 0.0:
+			return Vector3i(-1, -1, -1)
+		var hit := origin + dir * t
+		if absf(hit.x) > BOARD_HALF or absf(hit.z) > BOARD_HALF:
+			return Vector3i(-1, -1, -1)
+		var col := int(round(hit.x / CELL + 3.5))
+		var row := int(round(hit.z / CELL + 3.5))
+		if col < 0 or col > 7 or row < 0 or row > 7:
+			return Vector3i(-1, -1, -1)
+		return Vector3i(col, row, _active_layer)
 	var best_t := INF
 	for z in 8:
 		var plane_y := _layer_top_y(z)
@@ -613,6 +851,9 @@ func _do_move(move: Dictionary, dur: float = MOVE_TIME) -> void:
 		return
 	_piece_nodes.erase(from)
 	_piece_nodes[to] = node
+	var body := node.get_node_or_null("PickBody") as StaticBody3D
+	if body != null:
+		body.collision_layer = 1 << to.z
 	var tw := create_tween()
 	tw.tween_property(node, "position", _square_to_world(to), dur) \
 		.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
